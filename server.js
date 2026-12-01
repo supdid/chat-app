@@ -208,6 +208,7 @@ function messagePreviewText(entry) {
   if (entry.kind === 'watch') return `📺 Watch together: ${entry.text}`;
   if (entry.kind === 'ttal') return '🤥 Two truths and a lie — can you spot the lie?';
   if (entry.kind === 'myquiz') return `❓ Quiz: ${entry.text}`;
+  if (entry.kind === 'wheel') return String(entry.text).replace(/\*\*/g, '');
   if (entry.kind === 'story' && entry.meta) return `📖 Story: ${entry.meta.lines[0].t}`;
   return entry.text || (entry.mediaType ? `sent a${entry.mediaType === 'image' ? 'n' : ''} ${entry.mediaType}` : '');
 }
@@ -7887,6 +7888,15 @@ function resolveServerCommand(text, room = null, code = null, ws = null) {
     return { kind: 'roll', text: count === 1 ? `🎲 rolled a d${sides}: ${total}` : `🎲 rolled ${count}d${sides}: ${rolls.join(' + ')} = ${total}` };
   }
   if (/^\/flip\s*$/i.test(text)) return { kind: 'roll', text: `🪙 flipped a coin: ${crypto.randomInt(2) ? 'Heads' : 'Tails'}` };
+  // 🎡 /wheel a, b, c — a spinning wheel; Valk picks where it lands (2–12 options).
+  const wheel = text.match(/^\/wheel\s+(.+)$/is);
+  if (wheel) {
+    const options = wheel[1].split(/\s*(?:,|\bor\b|\|)\s*/i).map((o) => o.trim().slice(0, 40)).filter(Boolean).slice(0, 12);
+    if (options.length >= 2) {
+      const result = crypto.randomInt(options.length);
+      return { kind: 'wheel', text: `🎡 spun the wheel: ${options.join(', ')} → **${options[result]}**`, meta: { options, result } };
+    }
+  }
   if (/^\/fortune\s*$/i.test(text)) return { kind: 'roll', text: `🥠 cracked a fortune cookie: “${FORTUNES[crypto.randomInt(FORTUNES.length)]}”` };
   const rate = text.match(/^\/rate\s+(.{1,80})$/is);
   if (rate) {
@@ -13274,6 +13284,7 @@ wss.on('connection', (ws, req) => {
       claimUpload(mediaUrl);
       if (kind === 'checklist' && meta) meta.items.forEach((it) => { it.t = applyWordFilter(slowRoom, it.t); });
       if (kind === 'ttal' && meta) meta.statements = meta.statements.map((t) => applyWordFilter(slowRoom, t));
+      if (kind === 'wheel' && meta) meta.options = meta.options.map((t) => applyWordFilter(slowRoom, t)); // the text line was filtered above
       if (kind === 'myquiz' && meta) { meta.question = applyWordFilter(slowRoom, meta.question); meta.options = meta.options.map((t) => applyWordFilter(slowRoom, t)); }
       if (kind === 'story' && meta) { meta.lines[0].by = ws.profile.name; meta.lines[0].t = applyWordFilter(slowRoom, meta.lines[0].t); }
 
@@ -13336,7 +13347,7 @@ wss.on('connection', (ws, req) => {
       // supported poll feature and this generic free-text path has no shape validation, so
       // allowing it here would let a user corrupt their own poll the same way the message
       // handler above now guards against on creation.
-      if (!target || target.room_code !== ws.room || !ownsMessage(target, ws) || target.deleted || target.media_type === 'poll' || target.kind === 'roll' || target.kind === 'countdown' || target.kind === 'checklist' || target.kind === 'icebreaker' || target.kind === 'story' || target.kind === 'watch' || target.kind === 'ttal' || target.kind === 'myquiz') return;
+      if (!target || target.room_code !== ws.room || !ownsMessage(target, ws) || target.deleted || target.media_type === 'poll' || target.kind === 'roll' || target.kind === 'countdown' || target.kind === 'checklist' || target.kind === 'icebreaker' || target.kind === 'story' || target.kind === 'watch' || target.kind === 'ttal' || target.kind === 'myquiz' || target.kind === 'wheel') return;
       db.updateMessageText(messageId, text);
       const entry = room && room.history.find((m) => m.id === messageId);
       if (entry) { entry.text = text; entry.edited = true; }

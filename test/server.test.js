@@ -10094,3 +10094,19 @@ describe('room pet (2026-12-01)', () => {
     host.close(); kid.close();
   });
 });
+
+describe('/wheel (2026-12-01)', () => {
+  test('the server picks one of the options and sends the spin to everyone', async () => {
+    const { ws: a, code } = await joinRoom('WheelA');
+    const b = await joinExistingRoom('WheelB', code);
+    send(a, { type: 'message', text: '/wheel pizza, tacos or sushi' });
+    const w = await waitFor(b, (m) => m.type === 'message' && m.kind === 'wheel');
+    assert.deepEqual(w.meta.options, ['pizza', 'tacos', 'sushi']);
+    assert.ok(Number.isInteger(w.meta.result) && w.meta.result >= 0 && w.meta.result < 3);
+    assert.ok(w.text.endsWith(`**${w.meta.options[w.meta.result]}**`));
+    send(a, { type: 'message', text: '/wheel onlyone' });
+    const plain = await waitFor(b, (m) => m.type === 'message' && m.text === '/wheel onlyone');
+    assert.ok(!plain.kind, 'one option is just text');
+    a.close(); b.close();
+  });
+});

@@ -2480,6 +2480,11 @@ function renderMessage(data, opts = {}) {
       tickCountdown(clock);
       ensureCountdownTicker();
     }
+    if (data.kind === 'wheel' && data.meta && Array.isArray(data.meta.options)) {
+      text.textContent = '';
+      bubble.classList.add('wheel-bubble');
+      text.appendChild(renderWheel(data, !opts.history && Date.now() - (data.at || 0) < 15000));
+    }
     if (data.kind === 'effect' && data.meta && data.meta.effect) {
       bubble.classList.add('effect-bubble');
       // Only live messages rain on the screen — not every time history loads.
@@ -7176,6 +7181,7 @@ const FUN_ITEMS = [
   ['📅', 'Valk Daily', '/daily', true],
   ['🧊', 'Icebreaker', '/icebreaker', true],
   ['🤔', 'Would you rather', '/wyr', true],
+  ['🎡', 'Spin a wheel', '/wheel pizza, tacos, sushi', false],
   ['🎲', 'Roll a die', '/roll', true],
   ['🪙', 'Flip a coin', '/flip', true],
   ['🎮', 'Invite to a game', '/play ', false],
@@ -9236,6 +9242,7 @@ function notificationPreview(data) {
   }
   if (data.kind === 'me') return `* ${data.name} ${data.text}`;
   if (data.kind === 'myquiz') return `❓ Quiz: ${data.text}`;
+  if (data.kind === 'wheel') return String(data.text).replace(/\*\*/g, '');
   return data.text || (data.mediaType ? `sent a${data.mediaType === 'image' ? 'n' : ''} ${data.mediaType}` : '');
 }
 
@@ -9376,6 +9383,60 @@ const NEW_GAMES = ['dots', 'bingo', 'snakes', 'reversi', 'battleship', 'daily', 
     }
   }
 })();
+
+// --- 🎡 /wheel: a spinning wheel that lands where the server decided ---
+const WHEEL_COLORS = ['#ff6b6b', '#ffd166', '#06d6a0', '#118ab2', '#c77dff', '#ff9f1c', '#2ec4b6', '#e76f51', '#8ac926', '#ff70a6', '#4cc9f0', '#f4a261'];
+function renderWheel(data, animate) {
+  const { options, result } = data.meta;
+  const wrap = document.createElement('div');
+  wrap.className = 'wheel-card';
+  const size = 220;
+  const canvas = document.createElement('canvas');
+  canvas.width = size * 2; canvas.height = size * 2;
+  canvas.style.width = `${size}px`; canvas.style.height = `${size}px`;
+  canvas.setAttribute('aria-hidden', 'true');
+  const label = document.createElement('div');
+  label.className = 'wheel-result';
+  const n = options.length;
+  const seg = (Math.PI * 2) / n;
+  // final angle: the pointer (top) sits in the middle of the winning slice
+  const finalRot = -Math.PI / 2 - (result + 0.5) * seg;
+  const draw = (rot) => {
+    const c = canvas.getContext('2d');
+    c.setTransform(2, 0, 0, 2, 0, 0);
+    c.clearRect(0, 0, size, size);
+    const r = size / 2 - 6;
+    c.save(); c.translate(size / 2, size / 2); c.rotate(rot);
+    for (let i = 0; i < n; i++) {
+      c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, r, i * seg, (i + 1) * seg); c.closePath();
+      c.fillStyle = WHEEL_COLORS[i % WHEEL_COLORS.length]; c.fill();
+      c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 2; c.stroke();
+      c.save(); c.rotate((i + 0.5) * seg); c.textAlign = 'right'; c.fillStyle = '#10131c'; c.font = `bold ${n > 8 ? 10 : 12}px sans-serif`;
+      const t = options[i].length > 14 ? `${options[i].slice(0, 13)}…` : options[i];
+      c.fillText(t, r - 8, 4); c.restore();
+    }
+    c.restore();
+    c.beginPath(); c.arc(size / 2, size / 2, 14, 0, Math.PI * 2); c.fillStyle = '#fff'; c.fill();
+    // pointer at the top
+    c.beginPath(); c.moveTo(size / 2 - 10, 2); c.lineTo(size / 2 + 10, 2); c.lineTo(size / 2, 22); c.closePath(); c.fillStyle = '#fff'; c.fill();
+    c.strokeStyle = '#10131c'; c.lineWidth = 1.5; c.stroke();
+  };
+  const finish = () => { label.textContent = `🎉 ${options[result]}`; };
+  const reduce = document.body.classList.contains('less-motion') || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (animate && !reduce) {
+    const start = performance.now(); const dur = 3200; const from = finalRot - Math.PI * 2 * 5;
+    label.textContent = 'Spinning…';
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / dur);
+      const e = 1 - Math.pow(1 - t, 3);
+      draw(from + (finalRot - from) * e);
+      if (t < 1) requestAnimationFrame(step); else finish();
+    };
+    requestAnimationFrame(step);
+  } else { draw(finalRot); finish(); }
+  wrap.append(canvas, label);
+  return wrap;
+}
 
 // --- 🐣 Room pet chip in the header (tap to see how it's doing) ---
 const petChip = document.getElementById('room-pet-chip');
@@ -10154,7 +10215,7 @@ const WHATS_NEW = [
   ['📝', 'Room notes', 'A shared notepad for every room (☰ menu → Room notes) for plans, rules and lists.'],
   ['🖼️', 'Pick your own background', 'Sunset, Ocean, Galaxy, Forest, Candy or plain — ☰ menu → My settings. Only you see it.'],
   ['🔳', 'Easier to read', 'High contrast, an easy-reading font and less motion — in the room menu next to Text size.'],
-  ['🥠', 'Little extras', '/fortune cookies, /rate anything out of 10, /compliment @friend'],
+  ['🥠', 'Little extras', '/wheel pizza, tacos, sushi (spin to decide!), /fortune cookies, /rate anything out of 10, /compliment @friend'],
 ];
 // Older entries, folded under "Earlier updates".
 const WHATS_NEW_EARLIER = [
@@ -10976,6 +11037,7 @@ const SLASH_COMMANDS = [
   ['/flagquiz', '', 'Which country is this flag?'],
   ['/capitals', '', 'Name the capital city'],
   ['/whosaid', '', 'Guess who said an old message from this room'],
+  ['/wheel', 'pizza, tacos, sushi', 'Spin a wheel to pick one'],
   ['/fortune', '', 'Crack a fortune cookie'],
   ['/adopt', '', 'Get a pet egg for this room'],
   ['/pet', '', 'See how the room pet is doing'],

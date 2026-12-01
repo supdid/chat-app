@@ -3440,3 +3440,9 @@ body.bg-candy { background: linear-gradient(150deg, #ff9ecf 0%, #c8a2ff 50%, #8f
 :root[data-theme="light"] body.bg-plain { background: #f4f6fa !important; }
 body.bg-candy .bubble, body.bg-candy .message.own .bubble { background: rgba(38, 20, 70, 0.78) !important; border-color: rgba(255, 255, 255, 0.25) !important; color: #fff; }
 body.bg-candy .bubble .meta, body.bg-candy .date-divider, body.bg-candy .system { color: #fff !important; }
+
+/* 🎡 /wheel */
+.wheel-bubble { min-width: min(260px, 72vw); }
+.wheel-card { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; padding: 0.2rem 0; }
+.wheel-card canvas { filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35)); }
+.wheel-result { font-weight: 900; font-size: 1.1rem; }
