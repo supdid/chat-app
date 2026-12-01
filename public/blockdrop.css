@@ -1,0 +1,34 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: radial-gradient(circle at 50% -10%, #23305e 0%, #0b0f1f 60%) fixed; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #eef2ff; touch-action: manipulation; }
+.hidden { display: none !important; }
+#back-link { position: fixed; top: 0.75rem; left: 0.75rem; z-index: 30; background: rgba(6, 8, 18, 0.65); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 999px; padding: 0.45rem 0.9rem; font-size: 0.85rem; color: #eef2ff; text-decoration: none; }
+#app { display: flex; justify-content: center; align-items: flex-start; gap: 10px; padding: 3.4rem 8px 0.5rem; }
+.side { display: flex; flex-direction: column; gap: 8px; width: 92px; }
+.box { background: rgba(6, 8, 18, 0.8); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 10px; padding: 6px 8px; text-align: center; }
+.label { font-size: 0.7rem; color: #9aa6d4; text-transform: uppercase; letter-spacing: 0.06em; }
+.val { font-size: 1.3rem; font-weight: 900; font-variant-numeric: tabular-nums; }
+#next { width: 76px; height: 61px; display: block; margin: 2px auto 0; }
+.well-wrap { position: relative; }
+#well { display: block; height: min(70vh, 600px); width: auto; aspect-ratio: 1 / 2; background: rgba(6, 8, 18, 0.9); border: 2px solid rgba(255, 255, 255, 0.18); border-radius: 8px; }
+.overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.7rem; text-align: center; padding: 1rem; background: rgba(6, 8, 18, 0.78); border-radius: 8px; }
+.overlay h1 { margin: 0; font-size: 1.6rem; }
+.overlay p { margin: 0; color: #cdd5f5; font-size: 0.92rem; }
+.keys { font-size: 0.75rem !important; color: #9aa6d4 !important; }
+button.primary { padding: 0.75rem 2rem; font-size: 1.1rem; font-weight: 900; border: none; border-radius: 999px; color: #0b0f1f; background: linear-gradient(135deg, #7cf5ff, #a78bfa); cursor: pointer; }
+button.small { padding: 0.45rem; font-size: 0.8rem; font-weight: 700; border-radius: 8px; border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.06); color: #eef2ff; cursor: pointer; }
+.touch { display: none; justify-content: center; gap: 8px; padding: 0.4rem 0.5rem 0.6rem; }
+.touch button { width: 58px; height: 52px; font-size: 1.4rem; border-radius: 12px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.08); color: #fff; touch-action: manipulation; }
+.touch button:active { background: rgba(167, 139, 250, 0.4); }
+@media (pointer: coarse), (max-width: 600px) { .touch { display: flex; } #well { height: min(58vh, 520px); } .side { width: 74px; } .val { font-size: 1.05rem; } }
+.panel { background: rgba(6, 8, 18, 0.8); border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; padding: 0.8rem 1rem; max-width: 420px; margin: 0.4rem auto 1.5rem; }
+.panel h2 { margin: 0 0 0.4rem; font-size: 0.95rem; }
+.list { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.92rem; }
+.list .pts { color: #7cf5ff; font-weight: 800; margin-left: 0.4rem; }
+.muted { color: #8a93b8; list-style: none; }
+/* keep both side panels on screen on narrow phones */
+@media (max-width: 600px) {
+  #app { gap: 6px; padding-left: 4px; padding-right: 4px; }
+  .side { width: 68px; }
+  #well { height: min(58vh, 520px, calc((100vw - 160px) * 2)); }
+  #next { width: 60px; height: 48px; }
+}
