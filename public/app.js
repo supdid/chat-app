@@ -6736,6 +6736,10 @@ function handleReminderCommand(raw) {
     ws.send(JSON.stringify({ type: 'list-reminders' }));
     return true;
   }
+  if (/^\/daily\s*$/i.test(raw)) {
+    location.href = document.getElementById('daily-link').href; // today's Valk Daily, with this room for sharing
+    return true;
+  }
   if (/^\/scheduled\s*$/i.test(raw)) {
     ws.send(JSON.stringify({ type: 'list-scheduled' }));
     scheduledModal.classList.remove('hidden');
@@ -7147,6 +7151,7 @@ const FUN_ITEMS = [
   ['🏛️', 'Capitals quiz', '/capitals', true],
   ['🗣️', 'Who said it?', '/whosaid', true],
   ['🥠', 'Fortune cookie', '/fortune', true],
+  ['📅', 'Valk Daily', '/daily', true],
   ['🧊', 'Icebreaker', '/icebreaker', true],
   ['🤔', 'Would you rather', '/wyr', true],
   ['🎲', 'Roll a die', '/roll', true],
@@ -7168,6 +7173,7 @@ function buildFunPicker() {
     b.append(e, l);
     b.addEventListener('click', () => {
       closeFunPicker();
+      if (cmd === '/daily') { location.href = document.getElementById('daily-link').href; return; }
       if (now) {
         if (roomHostsOnlyLocked()) { showAppToast('Only hosts can post in this room'); return; }
         wsSendOrWarnDisconnected({ type: 'message', text: cmd });
@@ -10913,6 +10919,7 @@ const SLASH_COMMANDS = [
   ['/capitals', '', 'Name the capital city'],
   ['/whosaid', '', 'Guess who said an old message from this room'],
   ['/fortune', '', 'Crack a fortune cookie'],
+  ['/daily', '', 'Open today’s Valk Daily puzzles'],
   ['/rate', 'pineapple pizza', 'Valk rates anything out of 10'],
   ['/compliment', '@friend', 'Send someone a nice compliment'],
   ['/skip', '', 'Give up on the current quiz (shows the answer)'],
