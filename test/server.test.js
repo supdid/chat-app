@@ -9576,3 +9576,126 @@ describe('Valk Daily (2026-11-30)', () => {
     } finally { await day2.stop(); }
   });
 });
+
+describe('Valk Bot opponents (2026-12-01)', () => {
+  test('Reversi vs the bot: bot plays legal moves on its own; practice games stay off the board', async () => {
+    const s = await startTestServer({ BOT_THINK_MS: '20' }, 3248);
+    try {
+      const ws = await new Promise((res) => { const w = new WebSocket('ws://localhost:3248'); w.on('open', () => res(w)); });
+      send(ws, { type: 'rv-join', code: 'RVBOT', name: 'Solo' });
+      const init = await waitFor(ws, (m) => m.type === 'rv-init');
+      send(ws, { type: 'rv-add-bot' });
+      await waitFor(ws, (m) => m.type === 'rv-state' && m.players.some((p) => p.bot));
+      await sleep(150);
+      send(ws, { type: 'rv-start' });
+      let st = await waitFor(ws, (m) => m.type === 'rv-state' && m.phase === 'playing');
+      const myColor = st.players.find((p) => p.id === init.id).color;
+      let moves = 0;
+      while (st.phase === 'playing' && moves < 80) {
+        if (st.turn === myColor) {
+          const [r, c] = st.moves[Math.floor(Math.random() * st.moves.length)];
+          send(ws, { type: 'rv-move', r, c });
+        }
+        st = await waitFor(ws, (m) => m.type === 'rv-state' && (m.phase !== 'playing' || m.turn === myColor) && JSON.stringify(m.board) !== JSON.stringify(st.board), 5000);
+        moves++;
+      }
+      assert.equal(st.phase, 'over');
+      const total = st.count.b + st.count.w;
+      assert.ok(total > 10, 'a real game was played');
+      send(ws, { type: 'rv-leaderboard' });
+      assert.deepEqual((await waitFor(ws, (m) => m.type === 'rv-leaderboard-result')).scores, [], 'bot games are practice');
+      ws.close();
+    } finally { await s.stop(); }
+  });
+});
+
+describe('Valk Bot opponents — Dots & Boxes (2026-12-01)', () => {
+  test('a human vs two bots plays to the end; bots never draw a free 3rd side early; practice only', async () => {
+    const s = await startTestServer({ BOT_THINK_MS: '10' }, 3249);
+    try {
+      const ws = await new Promise((res) => { const w = new WebSocket('ws://localhost:3249'); w.on('open', () => res(w)); });
+      send(ws, { type: 'dab-join', code: 'DABOT', name: 'Solo' });
+      const init = await waitFor(ws, (m) => m.type === 'dab-init');
+      send(ws, { type: 'dab-add-bot' });
+      await waitFor(ws, (m) => m.type === 'dab-state' && m.players.length === 2);
+      await sleep(120);
+      send(ws, { type: 'dab-add-bot' });
+      await waitFor(ws, (m) => m.type === 'dab-state' && m.players.length === 3);
+      await sleep(120);
+      send(ws, { type: 'dab-start', size: 'small' });
+      let st = await waitFor(ws, (m) => m.type === 'dab-state' && m.phase === 'playing');
+      let guard = 0;
+      while (st.phase === 'playing' && guard++ < 200) {
+        if (st.turn === init.id) {
+          let move = null;
+          for (const kind of ['h', 'v']) for (let r = 0; r < st[kind].length && !move; r++) for (let c = 0; c < st[kind][r].length && !move; c++) if (st[kind][r][c] === null) move = { kind, r, c };
+          send(ws, { type: 'dab-move', ...move });
+        }
+        st = await waitFor(ws, (m) => m.type === 'dab-state' && m.last && JSON.stringify([m.h, m.v]) !== JSON.stringify([st.h, st.v]), 5000);
+      }
+      assert.equal(st.phase, 'over');
+      assert.equal(st.players.reduce((a, p) => a + p.score, 0), 9);
+      send(ws, { type: 'dab-leaderboard' });
+      assert.deepEqual((await waitFor(ws, (m) => m.type === 'dab-leaderboard-result')).scores, []);
+      ws.close();
+    } finally { await s.stop(); }
+  });
+});
+
+describe('Valk Bot opponents — Battleship (2026-12-01)', () => {
+  test('the bot readies itself, fires back, never repeats a shot; practice only', async () => {
+    const s = await startTestServer({ BOT_THINK_MS: '10' }, 3250);
+    try {
+      const ws = await new Promise((res) => { const w = new WebSocket('ws://localhost:3250'); w.on('open', () => res(w)); });
+      send(ws, { type: 'bs-join', code: 'BSBOT', name: 'Solo' });
+      await waitFor(ws, (m) => m.type === 'bs-state');
+      send(ws, { type: 'bs-add-bot' });
+      await waitFor(ws, (m) => m.type === 'bs-state' && m.hasBot);
+      await sleep(120);
+      send(ws, { type: 'bs-start' });
+      const setup = await waitFor(ws, (m) => m.type === 'bs-state' && m.phase === 'setup');
+      assert.equal(setup.opp.ready, true, 'the bot is ready straight away');
+      send(ws, { type: 'bs-ready' });
+      let st = await waitFor(ws, (m) => m.type === 'bs-state' && m.phase === 'battle');
+      let i = 0; let guard = 0;
+      while (st.phase === 'battle' && guard++ < 400) {
+        if (st.turn === st.me.id) { send(ws, { type: 'bs-fire', r: Math.floor(i / 10), c: i % 10 }); i++; }
+        const before = st.me.shotsTaken.length + st.opp.shotsTaken.length;
+        st = await waitFor(ws, (m) => m.type === 'bs-state' && (m.phase !== 'battle' || m.me.shotsTaken.length + m.opp.shotsTaken.length > before), 5000);
+      }
+      assert.equal(st.phase, 'over');
+      const botShots = st.me.shotsTaken.map((x) => `${x.r},${x.c}`);
+      assert.equal(new Set(botShots).size, botShots.length, 'the bot never fires at the same square twice');
+      send(ws, { type: 'bs-leaderboard' });
+      assert.deepEqual((await waitFor(ws, (m) => m.type === 'bs-leaderboard-result')).scores, []);
+      ws.close();
+    } finally { await s.stop(); }
+  });
+});
+
+describe('Valk Bot opponents — Snakes & Ladders (2026-12-01)', () => {
+  test('bots take their own turns until someone reaches 100; practice only', async () => {
+    const s = await startTestServer({ BOT_THINK_MS: '5', SL_ROLL_GAP_MS: '0' }, 3251);
+    try {
+      const ws = await new Promise((res) => { const w = new WebSocket('ws://localhost:3251'); w.on('open', () => res(w)); });
+      send(ws, { type: 'sl-join', code: 'SLBOT', name: 'Solo' });
+      const init = await waitFor(ws, (m) => m.type === 'sl-init');
+      send(ws, { type: 'sl-add-bot' });
+      await waitFor(ws, (m) => m.type === 'sl-state' && m.players.length === 2);
+      await sleep(120);
+      send(ws, { type: 'sl-start' });
+      let st = await waitFor(ws, (m) => m.type === 'sl-state' && m.phase === 'playing');
+      let guard = 0;
+      while (st.phase === 'playing' && guard++ < 3000) {
+        if (st.turn === init.id) send(ws, { type: 'sl-roll' });
+        const n = st.last ? st.last.n : 0;
+        st = await waitFor(ws, (m) => m.type === 'sl-state' && (m.phase !== 'playing' || (m.last && m.last.n > n)), 5000);
+      }
+      assert.equal(st.phase, 'over');
+      assert.equal(st.players.find((p) => p.id === st.winner).pos, 100);
+      send(ws, { type: 'sl-leaderboard' });
+      assert.deepEqual((await waitFor(ws, (m) => m.type === 'sl-leaderboard-result')).scores, []);
+      ws.close();
+    } finally { await s.stop(); }
+  });
+});

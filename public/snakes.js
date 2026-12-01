@@ -176,8 +176,12 @@ function render(prev) {
   rollBtn.textContent = myTurn ? '🎲 Roll the dice!' : 'Roll the dice';
   lobbyEl.classList.toggle('hidden', state.phase === 'playing');
   startBtn.textContent = state.phase === 'over' ? 'Play again' : 'Start game';
+  const bots = state.players.filter((p) => p.bot).length;
+  botBtn.classList.toggle('hidden', state.players.length >= 4);
+  botBtn.textContent = bots ? '🤖 Add another bot' : '🤖 Add Valk Bot';
+  botRemoveBtn.classList.toggle('hidden', !bots);
   if (state.phase === 'lobby') {
-    setStatus(state.players.length < 2 ? 'Waiting for another player… invite the room!' : `${state.players.length} players ready — press Start!`);
+    setStatus(state.players.length < 2 ? 'Waiting for another player… invite the room, or add Valk Bot!' : `${state.players.length} players ready${bots ? ' (bot games are practice)' : ''} — press Start!`);
   } else if (state.phase === 'playing') {
     const lastLine = state.last ? `${describe(state.last)}. ` : '';
     setStatus(`${lastLine}${myTurn ? '🟢 Your turn!' : `${nameOf(state.turn)}'s turn`}`, true);
@@ -198,6 +202,10 @@ function render(prev) {
 rollBtn.addEventListener('click', () => { rollBtn.disabled = true; send({ type: 'sl-roll' }); });
 document.addEventListener('keydown', (e) => { if ((e.code === 'Space' || e.key === 'Enter') && !rollBtn.disabled && document.activeElement === document.body) { e.preventDefault(); rollBtn.click(); } });
 startBtn.addEventListener('click', () => send({ type: 'sl-start' }));
+const botBtn = document.getElementById('bot-btn');
+const botRemoveBtn = document.getElementById('bot-remove-btn');
+botBtn.addEventListener('click', () => send({ type: 'sl-add-bot' }));
+botRemoveBtn.addEventListener('click', () => send({ type: 'sl-remove-bot' }));
 document.getElementById('invite-btn').addEventListener('click', (e) => {
   send({ type: 'game-invite', game: 'snakes', code: roomCode, name: myName });
   const b = e.currentTarget; b.disabled = true; b.textContent = '📣 Invite sent!';

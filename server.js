@@ -6020,7 +6020,7 @@ function broadcastDab(code, data) {
 function dabState(g) {
   return {
     type: 'dab-state', phase: g.phase, size: g.size, h: g.h, v: g.v, boxes: g.boxes, last: g.last,
-    players: g.seats.map((p) => ({ id: p.id, name: p.name, score: p.score, color: p.color, wins: p.wins, left: !!p.left })),
+    players: g.seats.map((p) => ({ id: p.id, name: p.name, score: p.score, color: p.color, wins: p.wins, left: !!p.left, bot: !!p.isBot })),
     watching: [...g.clients.values()].filter((c) => !g.seats.includes(c)).map((c) => c.name),
     turn: g.turn, turnEndsAt: g.turnEndsAt, winners: g.winners,
   };
@@ -6034,6 +6034,7 @@ function dabSetTurn(code, g, playerId) {
     if (g.phase !== 'playing' || g.turn !== playerId) return;
     dabNextTurn(code, g); // ran out of time: the turn passes on
     broadcastDab(code, dabState(g));
+    dabMaybeBot(code, g);
   }, DAB_TURN_MS);
 }
 function dabNextTurn(code, g) {
@@ -6053,7 +6054,8 @@ function dabFinish(code, g) {
   for (const p of active) {
     if (g.winners.includes(p.id) && g.winners.length === 1 && g.seats.length >= 2) {
       p.wins += 1;
-      db.addLeaderboardPoint(code, 'dots', p.name, p.accountId);
+      // games with a bot in them are practice: they don't go on the room board
+      if (!p.isBot && !g.seats.some((x) => x.isBot)) db.addLeaderboardPoint(code, 'dots', p.name, p.accountId);
     }
   }
 }
@@ -6067,6 +6069,55 @@ function dabClaimBoxes(g, kind, r, c, owner) {
   for (const [br, bc] of cand) if (full(br, bc)) { g.boxes[br][bc] = owner; made++; }
   return made;
 }
+// 🤖 Valk Bot for Dots & Boxes: take a box if one is ready; otherwise don't draw a 3rd side
+// (that hands the box over); if every line does, give away as little as possible.
+function dabSides(g, r, c) { return (g.h[r][c] ? 1 : 0) + (g.h[r + 1][c] ? 1 : 0) + (g.v[r][c] ? 1 : 0) + (g.v[r][c + 1] ? 1 : 0); }
+function dabBotPick(g) {
+  const n = g.size;
+  const take = []; const safe = []; const risky = [];
+  const consider = (kind, r, c) => {
+    const adj = kind === 'h' ? [[r - 1, c], [r, c]] : [[r, c - 1], [r, c]];
+    const boxes = adj.filter(([br, bc]) => br >= 0 && bc >= 0 && br < n && bc < n);
+    const sides = boxes.map(([br, bc]) => dabSides(g, br, bc));
+    if (sides.some((x) => x === 3)) take.push([kind, r, c]);
+    else if (sides.every((x) => x < 2)) safe.push([kind, r, c]);
+    else risky.push([[kind, r, c], sides.filter((x) => x === 2).length]);
+  };
+  for (let r = 0; r <= n; r++) for (let c = 0; c < n; c++) if (g.h[r][c] === null) consider('h', r, c);
+  for (let r = 0; r < n; r++) for (let c = 0; c <= n; c++) if (g.v[r][c] === null) consider('v', r, c);
+  const pick = (list) => list[crypto.randomInt(list.length)];
+  if (take.length) return pick(take);
+  if (safe.length) return pick(safe);
+  if (!risky.length) return null;
+  const least = Math.min(...risky.map((x) => x[1]));
+  return pick(risky.filter((x) => x[1] === least).map((x) => x[0]));
+}
+function dabMaybeBot(code, g) {
+  if (g.phase !== 'playing') return;
+  const bot = g.seats.find((p) => p.isBot && p.id === g.turn);
+  if (!bot) return;
+  const turnId = g.turn;
+  setTimeout(() => {
+    if (g.phase !== 'playing' || g.turn !== turnId) return;
+    const mv = dabBotPick(g);
+    if (!mv) return;
+    dabApplyMove(code, g, bot, mv[0], mv[1], mv[2]);
+    broadcastDab(code, dabState(g));
+    dabMaybeBot(code, g);
+  }, botThinkMs());
+}
+// Shared by players and the bot: draw a line, claim boxes, decide who goes next.
+function dabApplyMove(code, g, me, kind, r, c) {
+  const grid = kind === 'h' ? g.h : g.v;
+  grid[r][c] = me.id;
+  g.last = { kind, r, c, by: me.id };
+  const made = dabClaimBoxes(g, kind, r, c, me.id);
+  me.score += made;
+  if (g.boxes.every((row) => row.every((b) => b != null))) dabFinish(code, g);
+  else if (made) dabSetTurn(code, g, me.id); // finished a box: go again
+  else dabNextTurn(code, g);
+}
+
 function leaveDab(ws) {
   const code = ws.dabRoom;
   if (!code) return;
@@ -6177,7 +6228,7 @@ function broadcastSl(code, data) {
 function slState(g) {
   return {
     type: 'sl-state', phase: g.phase, turn: g.turn, turnEndsAt: g.turnEndsAt, last: g.last, winner: g.winner,
-    players: g.seats.map((p) => ({ id: p.id, name: p.name, color: p.color, pos: p.pos, wins: p.wins, left: !!p.left })),
+    players: g.seats.map((p) => ({ id: p.id, name: p.name, color: p.color, pos: p.pos, wins: p.wins, left: !!p.left, bot: !!p.isBot })),
     watching: [...g.clients.values()].filter((c) => !g.seats.includes(c)).map((c) => c.name),
   };
 }
@@ -6185,6 +6236,16 @@ function slSetTurn(code, g, id) {
   clearTimeout(g.turnTimer);
   g.turn = id;
   g.turnEndsAt = Date.now() + SL_TURN_MS;
+  const bot = g.seats.find((p) => p.id === id && p.isBot);
+  if (bot) {
+    // 🤖 Valk Bot just rolls (a little slower than the other bots so you can watch it move)
+    setTimeout(() => {
+      if (g.phase !== 'playing' || g.turn !== id) return;
+      slRoll(code, g, bot);
+      g.last.at = Date.now();
+      broadcastSl(code, slState(g));
+    }, process.env.BOT_THINK_MS != null ? Number(process.env.BOT_THINK_MS) : 1400);
+  }
   g.turnTimer = setTimeout(() => {
     const p = g.seats.find((x) => x.id === id);
     if (g.phase === 'playing' && g.turn === id && p) { slRoll(code, g, p, true); broadcastSl(code, slState(g)); }
@@ -6214,7 +6275,7 @@ function slRoll(code, g, p, auto = false) {
     g.turn = null;
     g.winner = p.id;
     p.wins += 1;
-    if (g.seats.length >= 2) db.addLeaderboardPoint(code, 'snakes', p.name, p.accountId);
+    if (g.seats.length >= 2 && !g.seats.some((x) => x.isBot)) db.addLeaderboardPoint(code, 'snakes', p.name, p.accountId);
   } else if (die === 6) slSetTurn(code, g, p.id);
   else slNextTurn(code, g);
 }
@@ -6288,7 +6349,7 @@ function rvState(g) {
   return {
     type: 'rv-state', phase: g.phase, board: g.board, turn: g.turn, turnEndsAt: g.turnEndsAt, last: g.last, passed: g.passed,
     count: rvCount(g.board), winner: g.winner,
-    players: g.seats.map((p) => ({ id: p.id, name: p.name, color: p.color, wins: p.wins, left: !!p.left })),
+    players: g.seats.map((p) => ({ id: p.id, name: p.name, color: p.color, wins: p.wins, left: !!p.left, bot: !!p.isBot })),
     watching: [...g.clients.values()].filter((c) => !g.seats.includes(c)).map((c) => c.name),
     moves: g.phase === 'playing' ? rvMoves(g.board, g.turn) : [],
   };
@@ -6302,7 +6363,11 @@ function rvEnd(code, g, forfeitBy = null) {
   g.winner = winColor;
   g.turn = null;
   const wp = winColor && g.seats.find((p) => p.color === winColor);
-  if (wp) { wp.wins += 1; db.addLeaderboardPoint(code, 'reversi', wp.name, wp.accountId); }
+  if (wp) {
+    wp.wins += 1;
+    // games against the bot are practice: they don't go on the room board
+    if (!g.seats.some((p) => p.isBot)) db.addLeaderboardPoint(code, 'reversi', wp.name, wp.accountId);
+  }
 }
 function rvSetTurn(code, g, color) {
   clearTimeout(g.turnTimer);
@@ -6313,6 +6378,7 @@ function rvSetTurn(code, g, color) {
     const moves = rvMoves(g.board, color);
     if (moves.length) { const [r, c] = moves[crypto.randomInt(moves.length)]; rvPlace(code, g, r, c, true); }
     broadcastRv(code, rvState(g));
+    rvMaybeBot(code, g);
   }, RV_TURN_MS);
 }
 // After a move: the other colour plays next if it can; otherwise they pass; if nobody can, it's over.
@@ -6333,6 +6399,36 @@ function rvPlace(code, g, r, c, auto = false) {
   rvAdvance(code, g, color);
   return true;
 }
+// How long the bots in the board games "think" before moving (env: tests only).
+function botThinkMs() { return process.env.BOT_THINK_MS != null ? Number(process.env.BOT_THINK_MS) : 700 + crypto.randomInt(700); }
+// 🤖 Valk Bot for Reversi: corners are gold, squares next to an empty corner are risky,
+// edges are good, otherwise flip as many as possible (plus a little randomness).
+const RV_WEIGHTS = [
+  [100, -20, 10, 5, 5, 10, -20, 100], [-20, -40, -2, -2, -2, -2, -40, -20], [10, -2, 2, 1, 1, 2, -2, 10], [5, -2, 1, 0, 0, 1, -2, 5],
+  [5, -2, 1, 0, 0, 1, -2, 5], [10, -2, 2, 1, 1, 2, -2, 10], [-20, -40, -2, -2, -2, -2, -40, -20], [100, -20, 10, 5, 5, 10, -20, 100],
+];
+function rvBotPick(board, color) {
+  let best = null; let bestScore = -Infinity;
+  for (const [r, c] of rvMoves(board, color)) {
+    const score = RV_WEIGHTS[r][c] * 3 + rvFlips(board, r, c, color).length + Math.random() * 2;
+    if (score > bestScore) { bestScore = score; best = [r, c]; }
+  }
+  return best;
+}
+function rvMaybeBot(code, g) {
+  if (g.phase !== 'playing') return;
+  const bot = g.seats.find((p) => p.isBot && p.color === g.turn);
+  if (!bot) return;
+  const turnColor = g.turn;
+  setTimeout(() => {
+    if (g.phase !== 'playing' || g.turn !== turnColor) return;
+    const mv = rvBotPick(g.board, turnColor);
+    if (mv) rvPlace(code, g, mv[0], mv[1]);
+    broadcastRv(code, rvState(g));
+    rvMaybeBot(code, g); // the bot may go again if the human had to pass
+  }, botThinkMs());
+}
+
 function leaveRv(ws) {
   const code = ws.rvRoom;
   if (!code) return;
@@ -6390,7 +6486,7 @@ function bsSendState(g) {
     const seated = g.seats.includes(me);
     const opp = seated ? g.seats.find((p) => p !== me) : null;
     const view = (p, revealShips) => p && ({
-      id: p.id, name: p.name, wins: p.wins, ready: p.ready, left: !!p.left,
+      id: p.id, name: p.name, wins: p.wins, ready: p.ready, left: !!p.left, bot: !!p.isBot,
       shotsTaken: p.shotsAt, // shots fired AT this player: [{r,c,hit}]
       sunk: p.ships.filter((sh) => sh.hits >= sh.cells.length).map((sh) => ({ name: sh.name, cells: sh.cells })),
       shipsLeft: p.ships.filter((sh) => sh.hits < sh.cells.length).length,
@@ -6404,7 +6500,8 @@ function bsSendState(g) {
       opp: seated ? view(opp, over) : null,
       players: g.seats.map((p) => view(p, over)), // for watchers (fleets only shown at the end)
       watching: [...g.clients.values()].filter((c) => !g.seats.includes(c)).map((c) => c.name),
-      lobby: g.phase === 'lobby' ? g.seats.map((p) => p.name) : undefined,
+      lobby: g.phase === 'lobby' || g.phase === 'over' ? g.seats.map((p) => p.name) : undefined,
+      hasBot: g.seats.some((p) => p.isBot),
     }));
   }
 }
@@ -6420,6 +6517,7 @@ function bsSetTurn(code, g, id) {
     for (let r = 0; r < BS_SIZE; r++) for (let c = 0; c < BS_SIZE; c++) if (!target.shotsAt.some((s) => s.r === r && s.c === c)) free.push([r, c]);
     if (free.length) { const [r, c] = free[crypto.randomInt(free.length)]; bsFire(code, g, shooter, r, c, true); }
     bsSendState(g);
+    bsMaybeBot(code, g);
   }, BS_TURN_MS);
 }
 function bsFire(code, g, shooter, r, c, auto = false) {
@@ -6437,10 +6535,53 @@ function bsFire(code, g, shooter, r, c, auto = false) {
     g.turn = null;
     g.winner = shooter.id;
     shooter.wins += 1;
-    db.addLeaderboardPoint(code, 'battleship', shooter.name, shooter.accountId);
+    if (!g.seats.some((p) => p.isBot)) db.addLeaderboardPoint(code, 'battleship', shooter.name, shooter.accountId);
   } else bsSetTurn(code, g, target.id);
   return true;
 }
+// 🤖 Valk Bot for Battleship: "hunt" on a checkerboard until it hits something, then "target"
+// the squares around its unsunk hits (following the line once it has two in a row).
+function bsBotPick(target) {
+  const shot = new Map(target.shotsAt.map((x) => [`${x.r},${x.c}`, x.hit]));
+  const sunk = new Set();
+  for (const sh of target.ships) if (sh.hits >= sh.cells.length) for (const [r, c] of sh.cells) sunk.add(`${r},${c}`);
+  const open = (r, c) => r >= 0 && c >= 0 && r < BS_SIZE && c < BS_SIZE && !shot.has(`${r},${c}`);
+  const hits = target.shotsAt.filter((x) => x.hit && !sunk.has(`${x.r},${x.c}`));
+  const pick = (list) => list[crypto.randomInt(list.length)];
+  if (hits.length) {
+    const inLine = [];
+    const around = [];
+    for (const h of hits) {
+      for (const [dr, dc] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+        if (!open(h.r + dr, h.c + dc)) continue;
+        // a hit on the other side means this continues a line of hits
+        if (shot.get(`${h.r - dr},${h.c - dc}`) === true && !sunk.has(`${h.r - dr},${h.c - dc}`)) inLine.push([h.r + dr, h.c + dc]);
+        else around.push([h.r + dr, h.c + dc]);
+      }
+    }
+    if (inLine.length) return pick(inLine);
+    if (around.length) return pick(around);
+  }
+  const parity = [];
+  const any = [];
+  for (let r = 0; r < BS_SIZE; r++) for (let c = 0; c < BS_SIZE; c++) if (open(r, c)) { any.push([r, c]); if ((r + c) % 2 === 0) parity.push([r, c]); }
+  return parity.length ? pick(parity) : any.length ? pick(any) : null;
+}
+function bsMaybeBot(code, g) {
+  if (g.phase !== 'battle') return;
+  const bot = g.seats.find((p) => p.isBot && p.id === g.turn);
+  if (!bot) return;
+  const turnId = g.turn;
+  setTimeout(() => {
+    if (g.phase !== 'battle' || g.turn !== turnId) return;
+    const target = g.seats.find((p) => p !== bot);
+    const mv = bsBotPick(target);
+    if (mv) bsFire(code, g, bot, mv[0], mv[1]);
+    bsSendState(g);
+    bsMaybeBot(code, g);
+  }, botThinkMs());
+}
+
 function leaveBs(ws) {
   const code = ws.bsRoom;
   if (!code) return;
@@ -6459,7 +6600,10 @@ function leaveBs(ws) {
         g.phase = 'over';
         g.turn = null;
         g.winner = other ? other.id : null;
-        if (other && g.wasBattle) { other.wins += 1; db.addLeaderboardPoint(code, 'battleship', other.name, other.accountId); }
+        if (other && g.wasBattle) {
+          other.wins += 1;
+          if (!g.seats.some((p) => p.isBot)) db.addLeaderboardPoint(code, 'battleship', other.name, other.accountId);
+        }
       }
     }
     if (g.clients.size === 0) { clearTimeout(g.turnTimer); delete room.bs; }
@@ -9098,9 +9242,11 @@ wss.on('connection', (ws, req) => {
       const g = rooms.get(code) && rooms.get(code).dab;
       if (!g || g.phase === 'playing') return;
       const me = g.clients.get(ws);
-      // A new game: everyone still here (up to 4) gets a seat, in the order they arrived.
-      g.seats = [...g.clients.values()].filter((p) => g.seats.includes(p) && !p.left);
-      for (const p of g.clients.values()) if (!g.seats.includes(p) && g.seats.length < DAB_MAX_PLAYERS) g.seats.push(p);
+      // A new game: everyone still here (up to 4, counting bots) gets a seat, in the order they arrived.
+      const bots = g.seats.filter((p) => p.isBot);
+      g.seats = [...g.clients.values()].filter((p) => g.seats.includes(p) && !p.left).slice(0, DAB_MAX_PLAYERS - bots.length);
+      for (const p of g.clients.values()) if (!g.seats.includes(p) && g.seats.length + bots.length < DAB_MAX_PLAYERS) g.seats.push(p);
+      g.seats.push(...bots);
       if (!g.seats.includes(me)) { send(ws, { type: 'dab-error', message: 'The game is full (4 players) — you can watch this one.' }); return; }
       if (g.seats.length < 2) { send(ws, { type: 'dab-error', message: 'You need at least 2 players — invite someone!' }); return; }
       const n = DAB_SIZES[msg.size] || 5;
@@ -9113,6 +9259,22 @@ wss.on('connection', (ws, req) => {
       g.phase = 'playing';
       g.seats.forEach((p, i) => { p.score = 0; p.left = false; p.color = DAB_COLORS[i]; });
       dabSetTurn(code, g, g.seats[crypto.randomInt(g.seats.length)].id);
+      broadcastDab(code, dabState(g));
+      dabMaybeBot(code, g);
+      return;
+    }
+
+    if ((msg.type === 'dab-add-bot' || msg.type === 'dab-remove-bot') && ws.dabRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = ws.dabRoom;
+      const g = rooms.get(code) && rooms.get(code).dab;
+      if (!g || g.phase === 'playing') return;
+      if (msg.type === 'dab-remove-bot') g.seats = g.seats.filter((p) => !p.isBot);
+      else {
+        if (g.seats.length >= DAB_MAX_PLAYERS) { send(ws, { type: 'dab-error', message: 'The game is full (4 players).' }); return; }
+        const n = g.seats.filter((p) => p.isBot).length + 1;
+        g.seats.push({ id: crypto.randomUUID(), name: n === 1 ? '🤖 Valk Bot' : `🤖 Valk Bot ${n}`, isBot: true, score: 0, wins: 0, color: null, accountId: null });
+      }
       broadcastDab(code, dabState(g));
       return;
     }
@@ -9127,14 +9289,9 @@ wss.on('connection', (ws, req) => {
       const c = Number(msg.c);
       const grid = kind === 'h' ? g.h : kind === 'v' ? g.v : null;
       if (!grid || !Number.isInteger(r) || !Number.isInteger(c) || !grid[r] || grid[r][c] !== null) return;
-      grid[r][c] = me.id;
-      g.last = { kind, r, c, by: me.id };
-      const made = dabClaimBoxes(g, kind, r, c, me.id);
-      me.score += made;
-      if (g.boxes.every((row) => row.every((b) => b != null))) dabFinish(code, g);
-      else if (made) dabSetTurn(code, g, me.id); // finished a box: go again
-      else dabNextTurn(code, g);
+      dabApplyMove(code, g, me, kind, r, c);
       broadcastDab(code, dabState(g));
+      dabMaybeBot(code, g);
       return;
     }
 
@@ -9248,8 +9405,10 @@ wss.on('connection', (ws, req) => {
       const g = rooms.get(code) && rooms.get(code).sl;
       if (!g || g.phase === 'playing') return;
       const me = g.clients.get(ws);
-      g.seats = [...g.clients.values()].filter((p) => g.seats.includes(p) && !p.left);
-      for (const p of g.clients.values()) if (!g.seats.includes(p) && g.seats.length < SL_MAX_PLAYERS) g.seats.push(p);
+      const bots = g.seats.filter((p) => p.isBot);
+      g.seats = [...g.clients.values()].filter((p) => g.seats.includes(p) && !p.left).slice(0, SL_MAX_PLAYERS - bots.length);
+      for (const p of g.clients.values()) if (!g.seats.includes(p) && g.seats.length + bots.length < SL_MAX_PLAYERS) g.seats.push(p);
+      g.seats.push(...bots);
       if (!g.seats.includes(me)) { send(ws, { type: 'sl-error', message: 'The game is full (4 players) — you can watch this one.' }); return; }
       if (g.seats.length < 2) { send(ws, { type: 'sl-error', message: 'You need at least 2 players — invite someone!' }); return; }
       g.seats.forEach((p, i) => { p.pos = 0; p.left = false; p.color = SL_COLORS[i]; });
@@ -9258,6 +9417,21 @@ wss.on('connection', (ws, req) => {
       g.last = null;
       g.winner = null;
       slSetTurn(code, g, g.seats[crypto.randomInt(g.seats.length)].id);
+      broadcastSl(code, slState(g));
+      return;
+    }
+
+    if ((msg.type === 'sl-add-bot' || msg.type === 'sl-remove-bot') && ws.slRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = ws.slRoom;
+      const g = rooms.get(code) && rooms.get(code).sl;
+      if (!g || g.phase === 'playing') return;
+      if (msg.type === 'sl-remove-bot') g.seats = g.seats.filter((p) => !p.isBot);
+      else {
+        if (g.seats.length >= SL_MAX_PLAYERS) { send(ws, { type: 'sl-error', message: 'The game is full (4 players).' }); return; }
+        const n = g.seats.filter((p) => p.isBot).length + 1;
+        g.seats.push({ id: crypto.randomUUID(), name: n === 1 ? '🤖 Valk Bot' : `🤖 Valk Bot ${n}`, isBot: true, color: null, pos: 0, wins: 0, accountId: null });
+      }
       broadcastSl(code, slState(g));
       return;
     }
@@ -9311,8 +9485,10 @@ wss.on('connection', (ws, req) => {
       const g = rooms.get(code) && rooms.get(code).rv;
       if (!g || g.phase === 'playing') return;
       const me = g.clients.get(ws);
-      g.seats = [...g.clients.values()].filter((p) => g.seats.includes(p) && !p.left).slice(0, 2);
-      for (const p of g.clients.values()) if (!g.seats.includes(p) && g.seats.length < 2) g.seats.push(p);
+      const bots = g.seats.filter((p) => p.isBot);
+      g.seats = [...g.clients.values()].filter((p) => g.seats.includes(p) && !p.left).slice(0, 2 - bots.length);
+      for (const p of g.clients.values()) if (!g.seats.includes(p) && g.seats.length + bots.length < 2) g.seats.push(p);
+      g.seats.push(...bots);
       if (!g.seats.includes(me)) { send(ws, { type: 'rv-error', message: 'Two people are already playing — you can watch.' }); return; }
       if (g.seats.length < 2) { send(ws, { type: 'rv-error', message: 'You need 2 players — invite someone!' }); return; }
       // swap colours each game so both get to go first
@@ -9323,6 +9499,21 @@ wss.on('connection', (ws, req) => {
       g.last = null; g.passed = null; g.winner = null;
       g.phase = 'playing';
       rvSetTurn(code, g, 'b');
+      broadcastRv(code, rvState(g));
+      rvMaybeBot(code, g);
+      return;
+    }
+
+    if ((msg.type === 'rv-add-bot' || msg.type === 'rv-remove-bot') && ws.rvRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = ws.rvRoom;
+      const g = rooms.get(code) && rooms.get(code).rv;
+      if (!g || g.phase === 'playing') return;
+      if (msg.type === 'rv-remove-bot') g.seats = g.seats.filter((p) => !p.isBot);
+      else if (!g.seats.some((p) => p.isBot)) {
+        if (g.seats.length >= 2) { send(ws, { type: 'rv-error', message: 'Two people are already playing — no room for the bot.' }); return; }
+        g.seats.push({ id: crypto.randomUUID(), name: '🤖 Valk Bot', isBot: true, color: null, wins: 0, accountId: null });
+      }
       broadcastRv(code, rvState(g));
       return;
     }
@@ -9336,6 +9527,7 @@ wss.on('connection', (ws, req) => {
       if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || r > 7 || c < 0 || c > 7) return;
       if (!rvPlace(code, g, r, c)) { send(ws, { type: 'rv-error', message: "You can't go there — pick a glowing square." }); return; }
       broadcastRv(code, rvState(g));
+      rvMaybeBot(code, g);
       return;
     }
 
@@ -9373,13 +9565,28 @@ wss.on('connection', (ws, req) => {
       const g = rooms.get(ws.bsRoom) && rooms.get(ws.bsRoom).bs;
       if (!g || (g.phase !== 'lobby' && g.phase !== 'over')) return;
       const me = g.clients.get(ws);
-      g.seats = [...g.clients.values()].filter((p) => g.seats.includes(p) && !p.left).slice(0, 2);
-      for (const p of g.clients.values()) if (!g.seats.includes(p) && g.seats.length < 2) g.seats.push(p);
+      const bots = g.seats.filter((p) => p.isBot);
+      g.seats = [...g.clients.values()].filter((p) => g.seats.includes(p) && !p.left).slice(0, 2 - bots.length);
+      for (const p of g.clients.values()) if (!g.seats.includes(p) && g.seats.length + bots.length < 2) g.seats.push(p);
+      g.seats.push(...bots);
       if (!g.seats.includes(me)) { send(ws, { type: 'bs-error', message: 'Two people are already playing — you can watch.' }); return; }
       if (g.seats.length < 2) { send(ws, { type: 'bs-error', message: 'You need 2 players — invite someone!' }); return; }
-      for (const p of g.seats) { p.ships = bsPlaceFleet(); p.shotsAt = []; p.ready = false; p.left = false; }
+      for (const p of g.seats) { p.ships = bsPlaceFleet(); p.shotsAt = []; p.ready = !!p.isBot; p.left = false; }
       g.phase = 'setup';
       g.last = null; g.winner = null; g.turn = null; g.wasBattle = false;
+      bsSendState(g);
+      return;
+    }
+
+    if ((msg.type === 'bs-add-bot' || msg.type === 'bs-remove-bot') && ws.bsRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const g = rooms.get(ws.bsRoom) && rooms.get(ws.bsRoom).bs;
+      if (!g || (g.phase !== 'lobby' && g.phase !== 'over')) return;
+      if (msg.type === 'bs-remove-bot') g.seats = g.seats.filter((p) => !p.isBot);
+      else if (!g.seats.some((p) => p.isBot)) {
+        if (g.seats.length >= 2) { send(ws, { type: 'bs-error', message: 'Two people are already playing — no room for the bot.' }); return; }
+        g.seats.push({ id: crypto.randomUUID(), name: '🤖 Valk Bot', isBot: true, wins: 0, ready: false, ships: [], shotsAt: [], accountId: null });
+      }
       bsSendState(g);
       return;
     }
@@ -9406,6 +9613,7 @@ wss.on('connection', (ws, req) => {
         bsSetTurn(code, g, g.seats[crypto.randomInt(2)].id);
       }
       bsSendState(g);
+      bsMaybeBot(code, g);
       return;
     }
 
@@ -9418,6 +9626,7 @@ wss.on('connection', (ws, req) => {
       if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || r >= BS_SIZE || c < 0 || c >= BS_SIZE) return;
       if (!bsFire(code, g, me, r, c)) return;
       bsSendState(g);
+      bsMaybeBot(code, g);
       return;
     }
 

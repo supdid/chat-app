@@ -45,3 +45,6 @@ button.secondary { padding: 0.6rem; font-size: 0.9rem; font-weight: 600; border-
 .muted { color: #8fb39a; list-style: none; }
 .watchers { color: #8fb39a; font-size: 0.85rem; width: 100%; }
 @media (prefers-reduced-motion: reduce) { .die.rolling { animation: none; } }
+
+.bot-row { display: flex; gap: 0.5rem; }
+.bot-row button { flex: 1; }

@@ -37,3 +37,6 @@ button.secondary { padding: 0.6rem; font-size: 0.9rem; font-weight: 600; border-
 .list .pts { color: #ffc145; font-weight: 700; margin-left: 0.4rem; }
 .muted { color: #8b93b8; list-style: none; }
 .watchers { color: #8b93b8; font-size: 0.85rem; }
+
+.bot-row { display: flex; gap: 0.5rem; }
+.bot-row button { flex: 1; }

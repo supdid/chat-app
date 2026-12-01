@@ -108,9 +108,13 @@ function render() {
   const seated = state.players.some((p) => p.id === myId);
   lobbyEl.classList.toggle('hidden', state.phase === 'playing');
   startBtn.textContent = state.phase === 'over' ? 'Play again' : 'Start game';
+  const bots = state.players.filter((p) => p.bot).length;
+  botBtn.classList.toggle('hidden', state.players.length >= 4);
+  botBtn.textContent = bots ? '🤖 Add another bot' : '🤖 Add Valk Bot';
+  botRemoveBtn.classList.toggle('hidden', !bots);
   if (state.phase === 'lobby') {
     const count = state.players.length;
-    setStatus(count < 2 ? 'Waiting for another player… invite the room!' : `${count} players ready — press Start!`);
+    setStatus(count < 2 ? 'Waiting for another player… invite the room, or add Valk Bot!' : `${count} players ready${bots ? ' (bot games are practice)' : ''} — press Start!`);
   } else if (state.phase === 'playing') {
     const t = playerById(state.turn);
     if (state.turn === myId) setStatus('🟢 Your turn — tap a line', true);
@@ -124,6 +128,10 @@ function render() {
 }
 
 startBtn.addEventListener('click', () => send({ type: 'dab-start', size: sizeSelect.value }));
+const botBtn = document.getElementById('bot-btn');
+const botRemoveBtn = document.getElementById('bot-remove-btn');
+botBtn.addEventListener('click', () => send({ type: 'dab-add-bot' }));
+botRemoveBtn.addEventListener('click', () => send({ type: 'dab-remove-bot' }));
 document.getElementById('invite-btn').addEventListener('click', (e) => {
   send({ type: 'game-invite', game: 'dots', code: roomCode, name: myName });
   const b = e.currentTarget;

@@ -89,9 +89,12 @@ function render(prev) {
   renderBoard(prev);
   lobbyEl.classList.toggle('hidden', state.phase === 'playing');
   startBtn.textContent = state.phase === 'over' ? 'Play again' : 'Start game';
+  const hasBot = state.players.some((p) => p.bot);
+  botBtn.textContent = hasBot ? '✖ Remove the bot' : '🤖 Play vs Valk Bot';
+  botBtn.classList.toggle('hidden', !hasBot && state.players.length >= 2);
   const mine = me();
   if (state.phase === 'lobby') {
-    setStatus(state.players.length < 2 ? 'Waiting for a second player… invite the room!' : 'Ready — press Start!');
+    setStatus(state.players.length < 2 ? 'Waiting for a second player… invite the room, or play the bot!' : hasBot ? 'Ready to play Valk Bot (practice — doesn’t count on the board). Press Start!' : 'Ready — press Start!');
   } else if (state.phase === 'playing') {
     let t = '';
     if (state.passed) t = `${who(state.passed)} had no moves and passed. `;
@@ -109,6 +112,8 @@ function render(prev) {
 }
 
 startBtn.addEventListener('click', () => send({ type: 'rv-start' }));
+const botBtn = document.getElementById('bot-btn');
+botBtn.addEventListener('click', () => send({ type: state && state.players.some((p) => p.bot) ? 'rv-remove-bot' : 'rv-add-bot' }));
 document.getElementById('invite-btn').addEventListener('click', (e) => {
   send({ type: 'game-invite', game: 'reversi', code: roomCode, name: myName });
   const b = e.currentTarget; b.disabled = true; b.textContent = '📣 Invite sent!';

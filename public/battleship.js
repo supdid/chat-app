@@ -72,6 +72,8 @@ function render() {
   lobbyEl.classList.toggle('hidden', st.phase === 'setup' || st.phase === 'battle');
   setupEl.classList.toggle('hidden', !(st.phase === 'setup' && st.seated));
   startBtn.textContent = st.phase === 'over' ? 'Play again' : 'Start game';
+  botBtn.textContent = st.hasBot ? '✖ Remove the bot' : '🤖 Play vs Valk Bot';
+  botBtn.classList.toggle('hidden', !st.hasBot && (st.lobby || []).length >= 2);
   if (st.seated && st.me) {
     document.getElementById('enemy-title').textContent = `🎯 ${st.opp ? st.opp.name : 'Enemy'}'s waters`;
     document.getElementById('mine-title').textContent = '🛡️ Your fleet';
@@ -94,7 +96,7 @@ function render() {
   }
   if (st.phase === 'lobby') {
     const names = st.lobby || [];
-    setStatus(names.length < 2 ? 'Waiting for a second player… invite the room!' : `${names.join(' vs ')} — press Start!`);
+    setStatus(names.length < 2 ? 'Waiting for a second player… invite the room, or play Valk Bot!' : `${names.join(' vs ')}${st.hasBot ? ' (practice)' : ''} — press Start!`);
   } else if (st.phase === 'setup') {
     setStatus(st.seated ? (st.me.ready ? 'Ready! Waiting for the other player…' : 'Shuffle until you like where your ships are, then press Ready.') : 'Players are placing their ships…');
   } else if (st.phase === 'battle') {
@@ -110,6 +112,8 @@ function render() {
 }
 
 startBtn.addEventListener('click', () => send({ type: 'bs-start' }));
+const botBtn = document.getElementById('bot-btn');
+botBtn.addEventListener('click', () => send({ type: st && st.hasBot ? 'bs-remove-bot' : 'bs-add-bot' }));
 document.getElementById('shuffle-btn').addEventListener('click', () => send({ type: 'bs-shuffle' }));
 readyBtn.addEventListener('click', () => send({ type: 'bs-ready' }));
 document.getElementById('invite-btn').addEventListener('click', (e) => {
