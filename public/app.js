@@ -11143,6 +11143,25 @@ document.getElementById('room-people-chip').addEventListener('click', () => {
 })();
 
 
+// Your own settings (sounds, alerts, text size, display options) folded into one "My settings"
+// section, so the room menu starts with the room instead of a long list of options.
+(function groupMySettings() {
+  const ids = ['notify-sound-select', 'room-notify-select', 'keyword-alerts-input', 'show-presence-input', 'text-size-select',
+    'high-contrast-input', 'easy-read-input', 'less-motion-input'];
+  const rows = ids.map((id) => { const el = document.getElementById(id); return el && el.closest('.notify-sound-row, .slow-mode-row'); }).filter(Boolean);
+  if (!rows.length) return;
+  const details = document.createElement('details');
+  details.id = 'my-settings';
+  details.className = 'room-settings my-settings';
+  const summary = document.createElement('summary');
+  summary.textContent = '🎛️ My settings (sounds, alerts, text size, display)';
+  details.appendChild(summary);
+  rows[0].parentNode.insertBefore(details, rows[0]);
+  for (const row of rows) details.appendChild(row);
+  try { details.open = localStorage.getItem('valk-my-settings-open') === '1'; } catch (err) { /* ignore */ }
+  details.addEventListener('toggle', () => { try { localStorage.setItem('valk-my-settings-open', details.open ? '1' : '0'); } catch (err) { /* ignore */ } });
+})();
+
 // --- Limited-time "Premium code" side tab (server decides if the promo is still running) ---
 const promoTab = document.getElementById('promo-tab');
 const promoModal = document.getElementById('promo-modal');
