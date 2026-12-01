@@ -7195,6 +7195,7 @@ const FUN_ITEMS = [
   ['📅', 'Valk Daily', '/daily', true],
   ['🎄', 'Advent calendar', '/advent', true],
   ['☃️', 'Snowball!', '/snowball', true],
+  ['🎆', 'Fireworks', '/fireworks', true],
   ['🎄', 'Christmas quiz', '/xmasquiz', true],
   ['🎁', 'Leave a present', '/gift', true],
   ['🎁', 'Room Wrapped', '/wrapped', true],
@@ -10694,7 +10695,67 @@ function renderChampions(games) {
 // --- /confetti /hearts /snow /stars: a few seconds of falling things for everyone ---
 const EFFECT_CHARS = { confetti: ['🎉', '🎊', '✨', '🟨', '🟦', '🟥', '🟩'], hearts: ['💖', '💗', '💕', '❤️', '💜'], snow: ['❄️', '❅', '❆', '⛄'], stars: ['⭐', '🌟', '✨', '💫'] };
 let effectRunning = false;
+// 🎆 Fireworks: a few seconds of canvas bursts over the chat (click-through).
+function playFireworks() {
+  effectRunning = true;
+  const c = document.createElement('canvas');
+  c.className = 'fx-layer fx-fireworks';
+  c.setAttribute('aria-hidden', 'true');
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = window.innerWidth; const H = window.innerHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  document.body.appendChild(c);
+  const g = c.getContext('2d');
+  g.scale(dpr, dpr);
+  g.globalCompositeOperation = 'lighter';
+  const COLORS = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4', '#6a4c93', '#ff70a6', '#ffffff', '#4cc9f0'];
+  const rockets = []; const sparks = [];
+  const launch = () => rockets.push({ x: W * (0.15 + Math.random() * 0.7), y: H, vy: -(H * (0.9 + Math.random() * 0.35)), top: H * (0.12 + Math.random() * 0.3), color: COLORS[Math.floor(Math.random() * COLORS.length)] });
+  const burst = (r) => {
+    const n = 46 + Math.floor(Math.random() * 30);
+    const speed = 120 + Math.random() * 120;
+    const two = Math.random() < 0.4 ? COLORS[Math.floor(Math.random() * COLORS.length)] : r.color;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2; const v = speed * (0.6 + Math.random() * 0.5);
+      sparks.push({ x: r.x, y: r.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, color: i % 2 ? r.color : two });
+    }
+  };
+  let launched = 0; let nextAt = 0; const start = performance.now(); let last = start;
+  const step = (now) => {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const t = now - start;
+    if (launched < 9 && t >= nextAt) { launch(); launched += 1; nextAt = t + 250 + Math.random() * 350; }
+    g.clearRect(0, 0, W, H);
+    for (const r of rockets) {
+      r.y += r.vy * dt; r.vy *= 0.985;
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(r.x, r.y, 2.2, 0, Math.PI * 2); g.fill();
+      if (r.y <= r.top) { r.done = true; burst(r); }
+    }
+    for (let i = rockets.length - 1; i >= 0; i--) if (rockets[i].done) rockets.splice(i, 1);
+    for (const s of sparks) {
+      s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 90 * dt; s.vx *= 0.98; s.vy *= 0.98; s.life -= dt * 0.75;
+      if (s.life <= 0) continue;
+      g.fillStyle = s.color;
+      g.globalAlpha = Math.max(0, s.life) * 0.25;
+      g.beginPath(); g.arc(s.x, s.y, 7, 0, Math.PI * 2); g.fill();
+      g.globalAlpha = Math.max(0, s.life);
+      g.beginPath(); g.arc(s.x, s.y, 3.2, 0, Math.PI * 2); g.fill();
+    }
+    g.globalAlpha = 1;
+    for (let i = sparks.length - 1; i >= 0; i--) if (sparks[i].life <= 0) sparks.splice(i, 1);
+    if (t < 5200 || sparks.length || rockets.length) requestAnimationFrame(step);
+    else { c.remove(); effectRunning = false; }
+  };
+  requestAnimationFrame(step);
+}
+
 function playScreenEffect(effect) {
+  if (effect === 'fireworks') {
+    if (effectRunning || document.body.classList.contains('less-motion')) return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    playFireworks();
+    return;
+  }
   const chars = EFFECT_CHARS[effect];
   if (!chars || effectRunning) return;
   if (document.body.classList.contains('less-motion')) return;
@@ -11153,6 +11214,7 @@ const SLASH_COMMANDS = [
   ['/santa', 'wish a puppy plushie', 'Tell your Secret Santa what you’d like'],
   ['/santa', 'draw', 'Draw Secret Santa names (host)'],
   ['/snowball', '@friend', 'Throw a snowball!'],
+  ['/fireworks', 'Happy New Year!', 'Fireworks on everyone’s screen'],
   ['/xmasquiz', '', 'A Christmas quiz question for the room'],
   ['/gift', '@friend', 'Send a present only they can unwrap'],
   ['/wrapped', '', 'This room’s year in review'],

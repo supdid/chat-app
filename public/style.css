@@ -3484,3 +3484,4 @@ body.holiday-hats .avatar::before {
 }
 body.holiday-hats .avatar.small::after { top: -8px; right: -5px; width: 15px; height: 12px; }
 body.holiday-hats .avatar.small::before { top: -9px; right: -3px; width: 5px; height: 5px; }
+.fx-layer.fx-fireworks { width: 100vw; height: 100vh; }

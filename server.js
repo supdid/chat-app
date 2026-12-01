@@ -8125,10 +8125,10 @@ function resolveServerCommand(text, room = null, code = null, ws = null) {
       return { kind: 'countdown', text: cd[3].trim().slice(0, 200) || 'Countdown', meta: { endsAt: Date.now() + ms } };
     }
   }
-  const fx = text.match(/^\/(confetti|hearts|snow|stars)\b\s*([\s\S]*)$/i);
+  const fx = text.match(/^\/(confetti|hearts|snow|stars|fireworks)\b\s*([\s\S]*)$/i);
   if (fx) {
     const effect = fx[1].toLowerCase();
-    const label = { confetti: '🎉', hearts: '💖', snow: '❄️', stars: '✨' }[effect];
+    const label = { confetti: '🎉', hearts: '💖', snow: '❄️', stars: '✨', fireworks: '🎆' }[effect];
     return { kind: 'effect', text: fx[2].trim().slice(0, 300) || label, meta: { effect } };
   }
   const rps = text.match(/^\/rps\s+(rock|paper|scissors|r|p|s)\s*$/i);
