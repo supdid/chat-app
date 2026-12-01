@@ -9248,6 +9248,25 @@ textSizeSelect.addEventListener('change', () => {
   try { localStorage.setItem('valk-text-size', textSizeSelect.value); } catch (err) { /* ignore */ }
 });
 
+// --- 🖼️ My background (this device only; a room's own wallpaper still shows in the chat area) ---
+const MY_BGS = ['plain', 'sunset', 'ocean', 'galaxy', 'forest', 'candy'];
+function applyMyBackground(name) {
+  for (const b of MY_BGS) document.body.classList.remove(`bg-${b}`);
+  if (MY_BGS.includes(name)) document.body.classList.add(`bg-${name}`);
+}
+(function () {
+  const sel = document.getElementById('my-bg-select');
+  let saved = '';
+  try { saved = localStorage.getItem('valk-my-bg') || ''; } catch (err) { /* ignore */ }
+  applyMyBackground(saved);
+  if (!sel) return;
+  sel.value = MY_BGS.includes(saved) ? saved : '';
+  sel.addEventListener('change', () => {
+    applyMyBackground(sel.value);
+    try { localStorage.setItem('valk-my-bg', sel.value); } catch (err) { /* ignore */ }
+  });
+})();
+
 // --- Display options: high contrast, easy-reading font, less motion (saved per device) ---
 const DISPLAY_OPTIONS = [
   ['high-contrast-input', 'high-contrast', 'valk-high-contrast'],
@@ -10112,6 +10131,7 @@ const WHATS_NEW = [
   ['❓', 'Make your own quiz', '/quiz Biggest planet? | Mars | *Jupiter | Earth — the * marks the right answer (only you see it). Everyone taps, then you reveal.'],
   ['🐿️', 'Voice message effects', 'After recording 🎙️ you can listen back and add Chipmunk, Deep, Giant, Robot, Echo or Radio before sending.'],
   ['📝', 'Room notes', 'A shared notepad for every room (☰ menu → Room notes) for plans, rules and lists.'],
+  ['🖼️', 'Pick your own background', 'Sunset, Ocean, Galaxy, Forest, Candy or plain — ☰ menu → My settings. Only you see it.'],
   ['🔳', 'Easier to read', 'High contrast, an easy-reading font and less motion — in the room menu next to Text size.'],
   ['🥠', 'Little extras', '/fortune cookies, /rate anything out of 10, /compliment @friend'],
 ];
@@ -11146,7 +11166,7 @@ document.getElementById('room-people-chip').addEventListener('click', () => {
 // Your own settings (sounds, alerts, text size, display options) folded into one "My settings"
 // section, so the room menu starts with the room instead of a long list of options.
 (function groupMySettings() {
-  const ids = ['notify-sound-select', 'room-notify-select', 'keyword-alerts-input', 'show-presence-input', 'text-size-select',
+  const ids = ['notify-sound-select', 'room-notify-select', 'keyword-alerts-input', 'show-presence-input', 'text-size-select', 'my-bg-select',
     'high-contrast-input', 'easy-read-input', 'less-motion-input'];
   const rows = ids.map((id) => { const el = document.getElementById(id); return el && el.closest('.notify-sound-row, .slow-mode-row'); }).filter(Boolean);
   if (!rows.length) return;
@@ -11154,7 +11174,7 @@ document.getElementById('room-people-chip').addEventListener('click', () => {
   details.id = 'my-settings';
   details.className = 'room-settings my-settings';
   const summary = document.createElement('summary');
-  summary.textContent = '🎛️ My settings (sounds, alerts, text size, display)';
+  summary.textContent = '🎛️ My settings (sounds, alerts, text size, background)';
   details.appendChild(summary);
   rows[0].parentNode.insertBefore(details, rows[0]);
   for (const row of rows) details.appendChild(row);

@@ -3429,3 +3429,14 @@ body.less-motion *, body.less-motion *::before, body.less-motion *::after {
 .myquiz-bubble { border-left-color: #3b9dff; }
 .myquiz-question { font-weight: 700; font-size: 1rem; margin: 0.1rem 0 0.2rem; }
 .ttal-option.right { border-color: #34e89e; background: rgba(52, 232, 158, 0.16); }
+
+/* 🖼️ My background (personal, this device only) */
+body.bg-plain { background: #070b12 !important; }
+body.bg-sunset { background: linear-gradient(160deg, #2b1055 0%, #7b2869 45%, #d1495b 75%, #f39c4f 100%) fixed !important; }
+body.bg-ocean { background: linear-gradient(170deg, #021b33 0%, #04395e 50%, #0a7b83 100%) fixed !important; }
+body.bg-galaxy { background: radial-gradient(ellipse at 20% 20%, #3b1f7a 0%, transparent 50%), radial-gradient(ellipse at 80% 70%, #1d3f8a 0%, transparent 55%), #05030f fixed !important; }
+body.bg-forest { background: linear-gradient(165deg, #0b2015 0%, #154a2a 55%, #2f6b3a 100%) fixed !important; }
+body.bg-candy { background: linear-gradient(150deg, #ff9ecf 0%, #c8a2ff 50%, #8fd3ff 100%) fixed !important; }
+:root[data-theme="light"] body.bg-plain { background: #f4f6fa !important; }
+body.bg-candy .bubble, body.bg-candy .message.own .bubble { background: rgba(38, 20, 70, 0.78) !important; border-color: rgba(255, 255, 255, 0.25) !important; color: #fff; }
+body.bg-candy .bubble .meta, body.bg-candy .date-divider, body.bg-candy .system { color: #fff !important; }
