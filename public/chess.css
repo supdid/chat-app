@@ -226,3 +226,5 @@ button.small-btn {
   background: rgba(6, 14, 22, 0.75);
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
+#top-bar { flex-wrap: wrap; row-gap: 0.4rem; }
+#round-status { flex: 1 1 100%; white-space: normal; overflow: visible; text-overflow: clip; }

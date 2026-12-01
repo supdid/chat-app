@@ -9722,6 +9722,7 @@ describe('Valk Bot opponents — Tic-Tac-Toe / Connect Four (2026-12-01)', () =>
         await sleep(30);
       }
       assert.ok(st.state.winner, 'the game finished');
+      await sleep(6500); // the moves above can use up the 8-messages-per-6s allowance
       send(ws, { type: 'tt-leaderboard' });
       assert.deepEqual((await waitFor(ws, (m) => m.type === 'tt-leaderboard-result')).scores, [], 'practice only');
       // remove the bot, switch to Connect Four, bring it back
@@ -9753,6 +9754,34 @@ describe('Valk Bot opponents — Tic-Tac-Toe / Connect Four (2026-12-01)', () =>
       const threat = top >= 1 && col0[top] === mySym && col0[top + 1] === mySym && col0[top + 2] === mySym;
       const botWon = last.state.winner && last.state.winner !== mySym;
       assert.ok(!threat || last.lastMove.col === 0 || botWon, `the bot blocked column 0 or won (played ${last.lastMove.col}); col0=${JSON.stringify(col0)}`);
+      ws.close();
+    } finally { await s.stop(); }
+  });
+});
+
+describe('Valk Bot opponents — Chess (2026-12-01)', () => {
+  test('the bot replies to every move with one black move; its games are practice', async () => {
+    const s = await startTestServer({ BOT_THINK_MS: '10' }, 3253);
+    try {
+      const ws = await new Promise((res) => { const w = new WebSocket('ws://localhost:3253'); w.on('open', () => res(w)); });
+      send(ws, { type: 'ch-join', code: 'CHBOT', name: 'Solo' });
+      const init = await waitFor(ws, (m) => m.type === 'ch-init');
+      assert.equal(init.state.whiteId, init.id, 'first player is white');
+      send(ws, { type: 'ch-add-bot' });
+      let st = await waitFor(ws, (m) => m.type === 'ch-state' && m.state.hasBot);
+      for (const col of [0, 7, 3]) { // a2-a3, h2-h3, d2-d3: always legal at the start
+        await sleep(700);
+        const before = st.state.board;
+        send(ws, { type: 'ch-move', from: { row: 1, col }, to: { row: 2, col } });
+        st = await waitFor(ws, (m) => m.type === 'ch-state' && m.lastMove && m.state.turn === 'white', 3000);
+        const changed = st.state.board.map((p, i) => [p, before[i], i]).filter(([a, b]) => JSON.stringify(a) !== JSON.stringify(b));
+        // my pawn moved (2 squares changed) + the bot's move (2 squares, one may be a capture)
+        assert.ok(changed.length >= 3 && changed.length <= 4, `one move each (${changed.length} squares changed)`);
+        const botFrom = before[st.lastMove.from.row * 8 + st.lastMove.from.col];
+        assert.equal(botFrom && botFrom.color, 'black', 'the bot moved a black piece');
+      }
+      send(ws, { type: 'ch-leaderboard' });
+      assert.deepEqual((await waitFor(ws, (m) => m.type === 'ch-leaderboard-result')).scores, []);
       ws.close();
     } finally { await s.stop(); }
   });

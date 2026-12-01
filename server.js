@@ -5881,8 +5881,88 @@ function chPublicState(ch) {
     whiteId: ch.whiteId,
     blackId: ch.blackId,
     inCheck: ch.winner ? null : (chessIsInCheck(ch.board, ch.turn) ? ch.turn : null),
-    players: [...ch.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, wins: p.wins })),
+    players: [...ch.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, wins: p.wins }))
+      .concat(ch.bot ? [{ id: ch.bot.id, name: ch.bot.name, color: ch.bot.color, wins: ch.bot.wins, bot: true }] : []),
+    hasBot: !!ch.bot,
   };
+}
+
+// 🤖 Valk Bot for chess: looks two moves ahead (its move, then your best reply), counting
+// material plus a little centre control; takes a checkmate when it sees one.
+const CHESS_VALUE = { pawn: 1, knight: 3, bishop: 3.2, rook: 5, queen: 9, king: 0 };
+function chessLegalMoves(board, color) {
+  const out = [];
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const p = board[chessIdx(r, c)];
+    if (!p || p.color !== color) continue;
+    for (const m of chessPseudoMoves(board, r, c)) if (chessIsLegalMove(board, { row: r, col: c }, m, color)) out.push({ from: { row: r, col: c }, to: { row: m.row, col: m.col } });
+  }
+  return out;
+}
+function chessEval(board, color) {
+  let score = 0;
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const p = board[chessIdx(r, c)];
+    if (!p) continue;
+    let v = CHESS_VALUE[p.type];
+    if (p.type === 'knight' || p.type === 'pawn' || p.type === 'bishop') v += (3.5 - Math.abs(3.5 - c)) * 0.04 + (3.5 - Math.abs(3.5 - r)) * 0.04;
+    if (p.type === 'pawn') v += (p.color === 'white' ? r : 7 - r) * 0.03;
+    score += p.color === color ? v : -v;
+  }
+  return score;
+}
+function chessBotPick(board, color) {
+  const them = color === 'white' ? 'black' : 'white';
+  let best = []; let bestScore = -Infinity;
+  for (const mv of chessLegalMoves(board, color)) {
+    const after = chessApplyMove(board, mv.from, mv.to);
+    const replies = chessLegalMoves(after, them);
+    let score;
+    if (!replies.length) score = chessIsInCheck(after, them) ? 1000 : 0; // checkmate / stalemate
+    else {
+      score = Infinity;
+      for (const rp of replies) {
+        const after2 = chessApplyMove(after, rp.from, rp.to);
+        const s = chessEval(after2, color);
+        if (s < score) score = s;
+      }
+    }
+    score += Math.random() * 0.15;
+    if (score > bestScore + 0.001) { bestScore = score; best = [mv]; } else if (Math.abs(score - bestScore) <= 0.001) best.push(mv);
+  }
+  return best.length ? best[crypto.randomInt(best.length)] : null;
+}
+// Shared by players and the bot: make the move, decide check/mate/draw, flip the turn.
+function chApplyMove(code, ch, color, from, to, scoreWs) {
+  ch.board = chessApplyMove(ch.board, from, to);
+  const opponent = color === 'white' ? 'black' : 'white';
+  const opponentInCheck = chessIsInCheck(ch.board, opponent);
+  const opponentHasMove = chessHasAnyLegalMove(ch.board, opponent);
+  if (!opponentHasMove) {
+    ch.winner = opponentInCheck ? color : 'draw';
+    if (ch.winner !== 'draw') {
+      if (ch.bot && ch.bot.color === color) ch.bot.wins += 1;
+      for (const [pWs, p] of ch.players) {
+        if (p.color !== color) continue;
+        p.wins += 1;
+        if (!ch.bot) db.bumpLeaderboard(code, 'chess', p.name, p.wins, (scoreWs || pWs).scoreAccountId);
+      }
+    }
+  } else {
+    ch.turn = opponent;
+  }
+}
+function chMaybeBot(code, ch) {
+  if (!ch.bot || ch.winner || ch.turn !== ch.bot.color || !ch.whiteId || !ch.blackId) return;
+  const turn = ch.turn;
+  setTimeout(() => {
+    const room = rooms.get(code);
+    if (!room || room.ch !== ch || !ch.bot || ch.winner || ch.turn !== turn) return;
+    const mv = chessBotPick(ch.board, turn);
+    if (!mv) return;
+    chApplyMove(code, ch, turn, mv.from, mv.to);
+    broadcastCh(code, { type: 'ch-state', state: chPublicState(ch), lastMove: { from: mv.from, to: mv.to } });
+  }, botThinkMs());
 }
 
 function leaveCh(ws) {
@@ -10005,20 +10085,9 @@ wss.on('connection', (ws, req) => {
       const to = { row: Math.floor(+msg.to?.row), col: Math.floor(+msg.to?.col) };
       if (!chessInBounds(from.row, from.col) || !chessInBounds(to.row, to.col)) return;
       if (!chessIsLegalMove(ch.board, from, to, me.color)) return;
-      ch.board = chessApplyMove(ch.board, from, to);
-      const opponent = me.color === 'white' ? 'black' : 'white';
-      const opponentInCheck = chessIsInCheck(ch.board, opponent);
-      const opponentHasMove = chessHasAnyLegalMove(ch.board, opponent);
-      if (!opponentHasMove) {
-        ch.winner = opponentInCheck ? me.color : 'draw';
-        if (ch.winner !== 'draw') {
-          me.wins += 1;
-          db.bumpLeaderboard(ws.chRoom, 'chess', me.name, me.wins, ws.scoreAccountId);
-        }
-      } else {
-        ch.turn = opponent;
-      }
+      chApplyMove(ws.chRoom, ch, me.color, from, to, ws);
       broadcastCh(ws.chRoom, { type: 'ch-state', state: chPublicState(ch), lastMove: { from, to } });
+      chMaybeBot(ws.chRoom, ch);
       return;
     }
 
@@ -10036,7 +10105,36 @@ wss.on('connection', (ws, req) => {
         if (p.id === ch.whiteId) p.color = 'white';
         else if (p.id === ch.blackId) p.color = 'black';
       }
+      if (ch.bot) ch.bot.color = ch.bot.id === ch.whiteId ? 'white' : 'black';
       broadcastCh(ws.chRoom, { type: 'ch-state', state: chPublicState(ch) });
+      chMaybeBot(ws.chRoom, ch);
+      return;
+    }
+
+    if ((msg.type === 'ch-add-bot' || msg.type === 'ch-remove-bot') && ws.chRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const room = rooms.get(ws.chRoom);
+      const ch = room && room.ch;
+      const me = ch && ch.players.get(ws);
+      if (!ch || !me || !me.color) return;
+      const fresh = ch.board.every((p, i) => {
+        const init = chessInitialBoard()[i];
+        return (!p && !init) || (p && init && p.type === init.type && p.color === init.color);
+      });
+      if (msg.type === 'ch-remove-bot') {
+        if (!ch.bot || (!fresh && !ch.winner)) return;
+        if (ch.whiteId === ch.bot.id) ch.whiteId = null;
+        if (ch.blackId === ch.bot.id) ch.blackId = null;
+        ch.bot = null;
+      } else {
+        if (ch.bot || (ch.whiteId && ch.blackId)) return;
+        const id = crypto.randomUUID();
+        const color = !ch.whiteId ? 'white' : 'black';
+        if (color === 'white') ch.whiteId = id; else ch.blackId = id;
+        ch.bot = { id, name: '🤖 Valk Bot', color, wins: 0 };
+      }
+      broadcastCh(ws.chRoom, { type: 'ch-state', state: chPublicState(ch) });
+      chMaybeBot(ws.chRoom, ch);
       return;
     }
 

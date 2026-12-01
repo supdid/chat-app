@@ -13,6 +13,8 @@ const lobbyPlayersEl = document.getElementById('lobby-players');
 const gameEl = document.getElementById('game');
 const roundStatusEl = document.getElementById('round-status');
 const rematchBtn = document.getElementById('rematch-btn');
+const botBtn = document.getElementById('bot-btn');
+let gameStarted = false;
 const boardEl = document.getElementById('board');
 const seatBarEl = document.getElementById('seat-bar');
 const claimSeatBtn = document.getElementById('claim-seat-btn');
@@ -113,7 +115,7 @@ function renderStatus() {
     const winnerId = state.winner === 'white' ? state.whiteId : state.blackId;
     roundStatusEl.textContent = winnerId === myId ? '🎉 Checkmate — you win!' : `Checkmate — ${playerName(winnerId)} wins!`;
   } else if (!state.whiteId || !state.blackId) {
-    roundStatusEl.textContent = 'Waiting for a second player…';
+    roundStatusEl.textContent = color ? 'Waiting for a second player… or play Valk Bot!' : 'Waiting for a second player…';
   } else {
     const turnName = playerName(state.turn === 'white' ? state.whiteId : state.blackId);
     const checkNote = state.inCheck ? ' (in check!)' : '';
@@ -122,6 +124,9 @@ function renderStatus() {
       : `${turnName}'s move${checkNote}…`;
   }
   rematchBtn.classList.toggle('hidden', !state.winner);
+  const freshBoard = !state.lastMoveSeen;
+  botBtn.classList.toggle('hidden', !color || !(state.hasBot ? (state.winner || freshBoard) : (!state.whiteId || !state.blackId)));
+  botBtn.textContent = state.hasBot ? '✖ Remove bot' : '🤖 Play vs Valk Bot';
   // Found by the turn-based-minigame UI correctness audit: this only ever showed the "You're
   // watching" bar when a seat was ALSO still open — once both seats fill, a 3rd+ joiner got no
   // indication anywhere that they're spectating (the board renders as ordinary buttons, clicking
@@ -217,16 +222,22 @@ function handleMessage(data) {
       }
       break;
 
-    case 'ch-state':
+    case 'ch-state': {
+      const wasOver = state && state.winner;
       state = data.state;
+      // remember whether this game has started (the bot can only be removed before/after a game)
+      gameStarted = data.lastMove ? true : (wasOver && !state.winner ? false : gameStarted);
+      state.lastMoveSeen = gameStarted;
       selected = null;
       renderAll();
       break;
+    }
   }
 }
 
 claimSeatBtn.addEventListener('click', () => send({ type: 'ch-claim-seat' }));
 rematchBtn.addEventListener('click', () => send({ type: 'ch-rematch' }));
+botBtn.addEventListener('click', () => send({ type: state && state.hasBot ? 'ch-remove-bot' : 'ch-add-bot' }));
 
 window.addEventListener('beforeunload', () => send({ type: 'ch-leave' }));
 
