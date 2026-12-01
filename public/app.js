@@ -10073,23 +10073,19 @@ function flushOutbox(code) {
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
 const WHATS_NEW_VERSION = '2026-11-30';
 const WHATS_NEW = [
-  ['❓', 'Make your own quiz', '/quiz Biggest planet? | Mars | *Jupiter | Earth — the * marks the right answer (only you can see it). Everyone taps an answer, then you reveal who got it right.'],
-  ['🗣️', 'Who said it?', '/whosaid — Valk picks an old message from this room and everyone guesses who said it. Plus /fortune 🥠, /rate anything ⭐ and /compliment @friend 💐'],
-  ['🚢', 'Battleship', 'New 2-player game: shuffle your fleet, then take turns firing at each other’s waters. Sink all 5 ships to win! /play battleship'],
-  ['📝', 'Room notes', 'Every room now has a shared notepad (☰ menu → Room notes) for plans, rules and lists. If two people edit at once, nobody’s changes get lost.'],
-  ['⚫', 'Reversi', 'New 2-player board game: trap your opponent’s discs to flip them to your colour. Legal moves glow on your turn. /play reversi'],
-  ['🐿️', 'Voice message effects', 'After recording a voice message 🎙️ you can listen back and add an effect — Chipmunk, Deep, Giant, Robot, Echo or Radio — before sending.'],
-  ['🐍', 'Snakes & Ladders', 'New game for 2–4 players: Valk rolls the dice, ladders take you up, snakes slide you down, a 6 rolls again. Exactly 100 to win! /play snakes'],
-  ['🅱️', 'Bingo', 'New room game for any number of players: Valk calls the numbers, everyone gets their own card, first to shout BINGO! wins. /play bingo'],
-  ['🔳', 'Easier to read', 'New in the room menu next to Text size: High contrast, an Easy-reading font, and Less motion. They’re saved on your device.'],
-  ['🔲', 'Dots & Boxes', 'New game for 2–4 players: take turns drawing lines, close a box to claim it and go again. Small, medium or large boards. /play dots'],
-  ['🧠', 'Chat quiz games', '/scramble (unscramble a word), /mathrace (quick maths), /emojiquiz (guess it from emojis), /flagquiz and /capitals. First to type the answer wins a point on the room board!'],
-  ['🔫', 'Reload: 4 new guns', 'Twinbore (break-open shotgun), Quarrel (crossbow), Triad (3-round burst) and Buzzsaw (minigun that spins up), each with its own hand-made reload. /play reload'],
-  ['🧨', 'Reload: Arms Race', 'A longer Gun Game: work through all 13 weapons in a row, pistol to knife.'],
-  ['🔤', 'Text styles', '/mock nO wAy, /upside flip it, /bubble ⓗⓘ, /tiny ᵖˢˢᵗ, /wide ｖｉｂｅｓ, /clap this 👏 is 👏 it'],
+  ['🎲', '5 new games to play together', 'Dots & Boxes, Bingo, Snakes & Ladders, Reversi and Battleship — find them under “Board games” in the menu (look for NEW), or /play bingo'],
+  ['🧠', 'Chat quiz games', '/scramble, /mathrace, /emojiquiz, /flagquiz, /capitals and /whosaid (guess who said an old message!). First to type the answer wins a point.'],
+  ['❓', 'Make your own quiz', '/quiz Biggest planet? | Mars | *Jupiter | Earth — the * marks the right answer (only you see it). Everyone taps, then you reveal.'],
+  ['🐿️', 'Voice message effects', 'After recording 🎙️ you can listen back and add Chipmunk, Deep, Giant, Robot, Echo or Radio before sending.'],
+  ['📝', 'Room notes', 'A shared notepad for every room (☰ menu → Room notes) for plans, rules and lists.'],
+  ['🔳', 'Easier to read', 'High contrast, an easy-reading font and less motion — in the room menu next to Text size.'],
+  ['🥠', 'Little extras', '/fortune cookies, /rate anything out of 10, /compliment @friend'],
 ];
 // Older entries, folded under "Earlier updates".
 const WHATS_NEW_EARLIER = [
+  ['🔫', 'Reload: 4 new guns', 'Twinbore (break-open shotgun), Quarrel (crossbow), Triad (3-round burst) and Buzzsaw (minigun that spins up), each with its own hand-made reload. /play reload'],
+  ['🧨', 'Reload: Arms Race', 'A longer Gun Game: work through all 13 weapons in a row, pistol to knife.'],
+  ['🔤', 'Text styles', '/mock nO wAy, /upside flip it, /bubble ⓗⓘ, /tiny ᵖˢˢᵗ, /wide ｖｉｂｅｓ, /clap this 👏 is 👏 it'],
   ['📺', 'Watch together', '/watch + a YouTube link — everyone who opens it watches in sync (play, pause and skip are shared).'],
   ['🎲', 'Fun stuff button', 'Tap 🎲 next to the message box for polls, checklists, stories, games and more.'],
   ['🌍', 'Public rooms', 'Hosts can list their room and give it a one-line description (Room settings) so anyone can find it on the start screen.'],
