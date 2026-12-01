@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Battleship</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="battleship.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#06162a">
+</head>
+<body>
+  <a id="back-link" href="index.html">&larr; Back to chat</a>
+  <main id="app">
+    <h1>🚢 Battleship</h1>
+    <p class="tagline">Find and sink all 5 enemy ships before they sink yours!</p>
+    <div id="status" class="status" aria-live="polite">Connecting…</div>
+    <div class="grids">
+      <section class="grid-wrap">
+        <h2 id="enemy-title">🎯 Enemy waters</h2>
+        <div id="enemy-grid" class="grid" role="grid" aria-label="Enemy waters — tap to fire"></div>
+        <div id="enemy-left" class="left-count"></div>
+      </section>
+      <section class="grid-wrap">
+        <h2 id="mine-title">🛡️ Your fleet</h2>
+        <div id="my-grid" class="grid mine" role="grid" aria-label="Your fleet"></div>
+        <div id="my-left" class="left-count"></div>
+      </section>
+    </div>
+    <div id="setup" class="controls hidden">
+      <button id="shuffle-btn" class="secondary" type="button">🔀 Shuffle my ships</button>
+      <button id="ready-btn" class="primary" type="button">✅ Ready!</button>
+    </div>
+    <div id="lobby" class="controls">
+      <button id="start-btn" class="primary" type="button">Start game</button>
+      <button id="invite-btn" class="secondary" type="button">📣 Invite the chat room</button>
+    </div>
+    <section class="panel">
+      <h2>🏆 Most wins in this room</h2>
+      <ol id="leaderboard" class="list"><li class="muted">Loading…</li></ol>
+    </section>
+  </main>
+  <script src="error-report.js"></script>
+  <script src="battleship.js"></script>
+  <script src="update-prompt.js"></script>
+</body>
+</html>

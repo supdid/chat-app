@@ -9412,3 +9412,66 @@ describe('Room notes (2026-11-30)', () => {
     host.close(); guest.close();
   });
 });
+
+describe('Battleship (2026-11-30)', () => {
+  test('valid secret fleets, shuffle, ready, full game; fleets hidden until the end (even from watchers)', async () => {
+    const { code } = await joinRoom('BsHost');
+    const ps = [];
+    for (const name of ['Admiral', 'Captain']) {
+      const ws = await connectWs();
+      send(ws, { type: 'bs-join', code, name });
+      await waitFor(ws, (m) => m.type === 'bs-state');
+      ps.push({ ws, name });
+      await sleep(150);
+    }
+    const watcher = await connectWs();
+    send(watcher, { type: 'bs-join', code, name: 'Watcher' });
+    await waitFor(watcher, (m) => m.type === 'bs-state' && !m.seated);
+    const setupStates = ps.map((p) => waitFor(p.ws, (m) => m.type === 'bs-state' && m.phase === 'setup'));
+    send(ps[0].ws, { type: 'bs-start' });
+    const [s0, s1] = await Promise.all(setupStates);
+    for (const s of [s0, s1]) {
+      const ships = s.me.ships;
+      assert.deepEqual(ships.map((x) => x.cells.length).sort(), [2, 3, 3, 4, 5]);
+      const cells = new Set();
+      for (const sh of ships) for (const [r, c] of sh.cells) { assert.ok(r >= 0 && r < 10 && c >= 0 && c < 10); cells.add(`${r},${c}`); }
+      assert.equal(cells.size, 17, 'no overlaps');
+      assert.equal(s.opp.ships, undefined, "can't see the other fleet");
+    }
+    // shuffle gives a new layout
+    const shuffled = waitFor(ps[0].ws, (m) => m.type === 'bs-state' && m.phase === 'setup' && JSON.stringify(m.me.ships) !== JSON.stringify(s0.me.ships));
+    send(ps[0].ws, { type: 'bs-shuffle' });
+    await shuffled;
+    const battle = waitFor(ps[0].ws, (m) => m.type === 'bs-state' && m.phase === 'battle');
+    const wBattle = waitFor(watcher, (m) => m.type === 'bs-state' && m.phase === 'battle');
+    send(ps[0].ws, { type: 'bs-ready' });
+    await sleep(100);
+    send(ps[1].ws, { type: 'bs-ready' });
+    let st = await battle;
+    const ws0 = await wBattle;
+    assert.ok(ws0.players.every((p) => p.ships === undefined), 'watchers see no fleets mid-game');
+    // both fire left-to-right, top-to-bottom until someone wins
+    const next = new Map(ps.map((p) => [p.name, 0]));
+    let shots = 0;
+    while (st.phase === 'battle' && shots < 250) {
+      // work out whose turn it is from player 0's view
+      const p0Turn = st.turn === st.me.id;
+      const who = p0Turn ? ps[0] : ps[1];
+      const i = next.get(who.name);
+      next.set(who.name, i + 1);
+      const got = waitFor(ps[0].ws, (m) => m.type === 'bs-state' && m.last && m.last.r === Math.floor(i / 10) && m.last.c === i % 10 && (m.phase !== 'battle' || m.turn !== st.turn));
+      send(who.ws, { type: 'bs-fire', r: Math.floor(i / 10), c: i % 10 });
+      st = await got;
+      shots++;
+    }
+    assert.equal(st.phase, 'over');
+    assert.ok(st.opp.ships && st.opp.ships.length === 5, 'fleets revealed at the end');
+    const loser = st.winner === st.me.id ? st.opp : st.me;
+    assert.equal(loser.shipsLeft, 0);
+    send(ps[0].ws, { type: 'bs-leaderboard' });
+    const lb = await waitFor(ps[0].ws, (m) => m.type === 'bs-leaderboard-result');
+    assert.equal(lb.scores.length, 1);
+    for (const p of ps) p.ws.close();
+    watcher.close();
+  });
+});

@@ -6304,6 +6304,122 @@ function leaveRv(ws) {
   ws.rvRoom = null;
 }
 
+// ---- 🚢 Battleship: 2 players. Ships are placed randomly (Shuffle until you like it), then you
+// take turns firing at the other grid. The server keeps each fleet secret — you only learn hit /
+// miss, and a ship's cells once it's sunk. A slow turn fires a random shot. ----
+const BS_SIZE = 10;
+const BS_SHIPS = [['Carrier', 5], ['Battleship', 4], ['Cruiser', 3], ['Submarine', 3], ['Destroyer', 2]];
+const BS_TURN_MS = Number(process.env.BS_TURN_MS) || 45 * 1000;
+function bsPlaceFleet() {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const taken = new Set();
+    const ships = [];
+    let ok = true;
+    for (const [name, len] of BS_SHIPS) {
+      let placed = false;
+      for (let t = 0; t < 200 && !placed; t++) {
+        const horiz = crypto.randomInt(2) === 0;
+        const r = crypto.randomInt(horiz ? BS_SIZE : BS_SIZE - len + 1);
+        const c = crypto.randomInt(horiz ? BS_SIZE - len + 1 : BS_SIZE);
+        const cells = Array.from({ length: len }, (_, i) => (horiz ? [r, c + i] : [r + i, c]));
+        // ships don't touch each other (not even corners) — easier to read for kids
+        const near = cells.some(([y, x]) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (taken.has(`${y + dy},${x + dx}`)) return true; return false; });
+        if (near) continue;
+        cells.forEach(([y, x]) => taken.add(`${y},${x}`));
+        ships.push({ name, cells, hits: 0 });
+        placed = true;
+      }
+      if (!placed) { ok = false; break; }
+    }
+    if (ok) return ships;
+  }
+  throw new Error('could not place fleet');
+}
+function bsShipAt(p, r, c) { return p.ships.find((sh) => sh.cells.some(([y, x]) => y === r && x === c)); }
+function bsSendState(g) {
+  for (const [client, me] of g.clients) {
+    if (client.readyState !== client.OPEN) continue;
+    const seated = g.seats.includes(me);
+    const opp = seated ? g.seats.find((p) => p !== me) : null;
+    const view = (p, revealShips) => p && ({
+      id: p.id, name: p.name, wins: p.wins, ready: p.ready, left: !!p.left,
+      shotsTaken: p.shotsAt, // shots fired AT this player: [{r,c,hit}]
+      sunk: p.ships.filter((sh) => sh.hits >= sh.cells.length).map((sh) => ({ name: sh.name, cells: sh.cells })),
+      shipsLeft: p.ships.filter((sh) => sh.hits < sh.cells.length).length,
+      ships: revealShips ? p.ships.map((sh) => ({ name: sh.name, cells: sh.cells })) : undefined,
+    });
+    const over = g.phase === 'over';
+    client.send(JSON.stringify({
+      type: 'bs-state', phase: g.phase, turn: g.turn, turnEndsAt: g.turnEndsAt, last: g.last, winner: g.winner,
+      youId: me.id, seated,
+      me: seated ? view(me, true) : null,
+      opp: seated ? view(opp, over) : null,
+      players: g.seats.map((p) => view(p, over)), // for watchers (fleets only shown at the end)
+      watching: [...g.clients.values()].filter((c) => !g.seats.includes(c)).map((c) => c.name),
+      lobby: g.phase === 'lobby' ? g.seats.map((p) => p.name) : undefined,
+    }));
+  }
+}
+function bsSetTurn(code, g, id) {
+  clearTimeout(g.turnTimer);
+  g.turn = id;
+  g.turnEndsAt = Date.now() + BS_TURN_MS;
+  g.turnTimer = setTimeout(() => {
+    if (g.phase !== 'battle' || g.turn !== id) return;
+    const shooter = g.seats.find((p) => p.id === id);
+    const target = g.seats.find((p) => p.id !== id);
+    const free = [];
+    for (let r = 0; r < BS_SIZE; r++) for (let c = 0; c < BS_SIZE; c++) if (!target.shotsAt.some((s) => s.r === r && s.c === c)) free.push([r, c]);
+    if (free.length) { const [r, c] = free[crypto.randomInt(free.length)]; bsFire(code, g, shooter, r, c, true); }
+    bsSendState(g);
+  }, BS_TURN_MS);
+}
+function bsFire(code, g, shooter, r, c, auto = false) {
+  const target = g.seats.find((p) => p !== shooter);
+  if (target.shotsAt.some((s) => s.r === r && s.c === c)) return false;
+  const ship = bsShipAt(target, r, c);
+  const hit = !!ship;
+  target.shotsAt.push({ r, c, hit });
+  let sunk = null;
+  if (ship) { ship.hits += 1; if (ship.hits >= ship.cells.length) sunk = ship.name; }
+  g.last = { by: shooter.id, r, c, hit, sunk, auto };
+  if (target.ships.every((sh) => sh.hits >= sh.cells.length)) {
+    clearTimeout(g.turnTimer);
+    g.phase = 'over';
+    g.turn = null;
+    g.winner = shooter.id;
+    shooter.wins += 1;
+    db.addLeaderboardPoint(code, 'battleship', shooter.name, shooter.accountId);
+  } else bsSetTurn(code, g, target.id);
+  return true;
+}
+function leaveBs(ws) {
+  const code = ws.bsRoom;
+  if (!code) return;
+  const room = rooms.get(code);
+  const g = room && room.bs;
+  if (g) {
+    const me = g.clients.get(ws);
+    g.clients.delete(ws);
+    if (me) {
+      clearRoomActivity(code, me.name);
+      if (g.phase === 'lobby' || g.phase === 'over') g.seats = g.seats.filter((p) => p !== me);
+      else if (g.seats.includes(me)) {
+        me.left = true;
+        clearTimeout(g.turnTimer);
+        const other = g.seats.find((p) => p !== me);
+        g.phase = 'over';
+        g.turn = null;
+        g.winner = other ? other.id : null;
+        if (other && g.wasBattle) { other.wins += 1; db.addLeaderboardPoint(code, 'battleship', other.name, other.accountId); }
+      }
+    }
+    if (g.clients.size === 0) { clearTimeout(g.turnTimer); delete room.bs; }
+    else bsSendState(g);
+  }
+  ws.bsRoom = null;
+}
+
 // ---- Type Race: everyone types the same passage; live progress, server-timed WPM. ----
 const TR_PASSAGES = [
   'The quick brown fox jumps over the lazy dog while the sleepy cat watches from a sunny window.',
@@ -9130,6 +9246,88 @@ wss.on('connection', (ws, req) => {
     }
 
     if (msg.type === 'rv-leave') { leaveRv(ws); return; }
+
+    if (msg.type === 'bs-join') {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = String(msg.code || '').toUpperCase().trim();
+      const name = String(msg.name || 'Player').slice(0, 30).trim() || 'Player';
+      if (!code) return;
+      if (db.isBannedFromRoom(code, ws.accountId || null, name)) { send(ws, { type: 'bs-join-error', message: "You've been banned from this room" }); return; }
+      if (ws.bsRoom === code) return;
+      if (ws.bsRoom) leaveBs(ws);
+      const room = getOrCreateRoom(code);
+      if (!room.bs) room.bs = { clients: new Map(), seats: [], phase: 'lobby', turn: null, turnEndsAt: 0, turnTimer: null, last: null, winner: null };
+      const g = room.bs;
+      if (g.clients.size >= MAX_GAME_PLAYERS) { send(ws, { type: 'bs-full' }); return; }
+      const me = { id: crypto.randomUUID(), name, wins: 0, ready: false, ships: [], shotsAt: [], accountId: ws.scoreAccountId || null };
+      ws.bsRoom = code;
+      g.clients.set(ws, me);
+      if ((g.phase === 'lobby' || g.phase === 'over') && g.seats.length < 2) g.seats.push(me);
+      bsSendState(g);
+      setRoomActivity(code, name, 'bs');
+      return;
+    }
+
+    if (msg.type === 'bs-start' && ws.bsRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const g = rooms.get(ws.bsRoom) && rooms.get(ws.bsRoom).bs;
+      if (!g || (g.phase !== 'lobby' && g.phase !== 'over')) return;
+      const me = g.clients.get(ws);
+      g.seats = [...g.clients.values()].filter((p) => g.seats.includes(p) && !p.left).slice(0, 2);
+      for (const p of g.clients.values()) if (!g.seats.includes(p) && g.seats.length < 2) g.seats.push(p);
+      if (!g.seats.includes(me)) { send(ws, { type: 'bs-error', message: 'Two people are already playing — you can watch.' }); return; }
+      if (g.seats.length < 2) { send(ws, { type: 'bs-error', message: 'You need 2 players — invite someone!' }); return; }
+      for (const p of g.seats) { p.ships = bsPlaceFleet(); p.shotsAt = []; p.ready = false; p.left = false; }
+      g.phase = 'setup';
+      g.last = null; g.winner = null; g.turn = null; g.wasBattle = false;
+      bsSendState(g);
+      return;
+    }
+
+    if (msg.type === 'bs-shuffle' && ws.bsRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const g = rooms.get(ws.bsRoom) && rooms.get(ws.bsRoom).bs;
+      const me = g && g.clients.get(ws);
+      if (!g || g.phase !== 'setup' || !g.seats.includes(me) || me.ready) return;
+      me.ships = bsPlaceFleet();
+      bsSendState(g);
+      return;
+    }
+
+    if (msg.type === 'bs-ready' && ws.bsRoom) {
+      const code = ws.bsRoom;
+      const g = rooms.get(code) && rooms.get(code).bs;
+      const me = g && g.clients.get(ws);
+      if (!g || g.phase !== 'setup' || !g.seats.includes(me)) return;
+      me.ready = true;
+      if (g.seats.every((p) => p.ready)) {
+        g.phase = 'battle';
+        g.wasBattle = true;
+        bsSetTurn(code, g, g.seats[crypto.randomInt(2)].id);
+      }
+      bsSendState(g);
+      return;
+    }
+
+    if (msg.type === 'bs-fire' && ws.bsRoom) {
+      const code = ws.bsRoom;
+      const g = rooms.get(code) && rooms.get(code).bs;
+      const me = g && g.clients.get(ws);
+      if (!g || !me || g.phase !== 'battle' || g.turn !== me.id) return;
+      const r = Number(msg.r); const c = Number(msg.c);
+      if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || r >= BS_SIZE || c < 0 || c >= BS_SIZE) return;
+      if (!bsFire(code, g, me, r, c)) return;
+      bsSendState(g);
+      return;
+    }
+
+    if (msg.type === 'bs-leaderboard' && ws.bsRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      send(ws, { type: 'bs-leaderboard-result', scores: db.getLeaderboard(ws.bsRoom, 'battleship', 10) });
+      return;
+    }
+
+    if (msg.type === 'bs-leave') { leaveBs(ws); return; }
 
     if (msg.type === 'tr-join') {
       if (isWsMsgRateLimited(ws)) return;
@@ -11987,6 +12185,7 @@ wss.on('connection', (ws, req) => {
     if (ws.bingoRoom) leaveBingo(ws);
     if (ws.slRoom) leaveSl(ws);
     if (ws.rvRoom) leaveRv(ws);
+    if (ws.bsRoom) leaveBs(ws);
     if (ws.arcadeRoom && ws.arcadeName) clearRoomActivity(ws.arcadeRoom, ws.arcadeName);
     // Only end the stream if this closing socket is the one actually on file — see the identity
     // guard added to scorpture-go-live/scorpture-end-live above; without it, a stale tab that had
@@ -12092,7 +12291,7 @@ const INVITE_GAMES = {
   fighterplane: ['fighterplane.html', '🛩️ Fighter Plane'], geometrywave: ['geometrywave.html', '🔺 Geometry Wave'],
   stickfighter: ['stickfighter.html', '🥊 Stick Fighter'], whiteboard: ['whiteboard.html', '🖌️ Whiteboard'], hello: ['hello.html', '👋 Hello'],
   minesweeper: ['minesweeper.html', '💣 Minesweeper'], memory: ['memory.html', '🧠 Memory Match'],
-  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'], snakes: ['snakes.html', '🐍 Snakes & Ladders'], reversi: ['reversi.html', '⚫ Reversi'],
+  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'], snakes: ['snakes.html', '🐍 Snakes & Ladders'], reversi: ['reversi.html', '⚫ Reversi'], battleship: ['battleship.html', '🚢 Battleship'],
 };
 const ROOM_ACCENTS = ['sunset', 'grape', 'candy', 'fire', 'ocean', 'gold', 'forest', 'mono'];
 const SCHEDULE_MAX_AHEAD_MS = 30 * 24 * 60 * 60 * 1000;
@@ -12249,6 +12448,7 @@ function isRoomFullyEmpty(room) {
   if (room.bingo && room.bingo.players && room.bingo.players.size > 0) return false;
   if (room.sl && room.sl.clients && room.sl.clients.size > 0) return false;
   if (room.rv && room.rv.clients && room.rv.clients.size > 0) return false;
+  if (room.bs && room.bs.clients && room.bs.clients.size > 0) return false;
   return true;
 }
 setInterval(() => {
