@@ -9786,3 +9786,69 @@ describe('Valk Bot opponents — Chess (2026-12-01)', () => {
     } finally { await s.stop(); }
   });
 });
+
+describe('Checkers (2026-12-01)', () => {
+  test('rules hold through random games (compulsory capture, multi-jumps, kings); bot games are practice', async () => {
+    const s = await startTestServer({ BOT_THINK_MS: '5' }, 3254);
+    try {
+      const conn = () => new Promise((res) => { const w = new WebSocket('ws://localhost:3254'); w.on('open', () => res(w)); });
+      const a = await conn(); const b = await conn();
+      send(a, { type: 'ck-join', code: 'CKERS', name: 'Reddy' });
+      const ia = await waitFor(a, (m) => m.type === 'ck-init');
+      send(b, { type: 'ck-join', code: 'CKERS', name: 'Blacky' });
+      const ib = await waitFor(b, (m) => m.type === 'ck-init');
+      const started = waitFor(a, (m) => m.type === 'ck-state' && m.phase === 'playing');
+      send(a, { type: 'ck-start' });
+      let st = await started;
+      assert.deepEqual(st.count, { r: 12, b: 12 });
+      assert.equal(st.turn, 'r');
+      const byColor = (c) => (st.players.find((p) => p.color === c).id === ia.id ? a : b);
+      let steps = 0; let sawJump = false; let sawMulti = false;
+      while (st.phase === 'playing' && steps < 400) {
+        assert.ok(st.moves.length, 'the side to move has a move');
+        if (st.moves.some((m) => m.cap)) { sawJump = true; assert.ok(st.moves.every((m) => m.cap), 'captures are compulsory'); }
+        if (st.mustFrom) { sawMulti = true; assert.ok(st.moves.every((m) => m.cap && m.from[0] === st.mustFrom[0] && m.from[1] === st.mustFrom[1]), 'multi-jump keeps the same piece'); }
+        const mv = st.moves[Math.floor(Math.random() * st.moves.length)];
+        const before = st.count.r + st.count.b;
+        const ws = byColor(st.turn);
+        const next = waitFor(a, (m) => m.type === 'ck-state' && m.last && m.last.from[0] === mv.from[0] && m.last.from[1] === mv.from[1] && m.last.to[0] === mv.to[0] && m.last.to[1] === mv.to[1], 3000);
+        send(ws, { type: 'ck-move', from: mv.from, to: mv.to });
+        const ns = await next;
+        assert.equal(ns.count.r + ns.count.b, before - (mv.cap ? 1 : 0));
+        st = ns;
+        steps++;
+      }
+      assert.equal(st.phase, 'over');
+      assert.ok(sawJump, 'some captures happened');
+      void sawMulti;
+      // vs the bot: practice only
+      b.close();
+      await sleep(300);
+      send(a, { type: 'ck-add-bot' });
+      await waitFor(a, (m) => m.type === 'ck-state' && m.hasBot);
+      await sleep(7000);
+      send(a, { type: 'ck-leaderboard' });
+      const lbBefore = (await waitFor(a, (m) => m.type === 'ck-leaderboard-result')).scores;
+      send(a, { type: 'ck-start' });
+      st = await waitFor(a, (m) => m.type === 'ck-state' && m.phase === 'playing');
+      const myColor = st.players.find((p) => p.id === ia.id).color;
+      steps = 0;
+      while (st.phase === 'playing' && steps < 300) {
+        const n = JSON.stringify(st.board);
+        // listen BEFORE sending — the bot answers within milliseconds
+        const next = waitFor(a, (m) => m.type === 'ck-state' && (m.phase !== 'playing' || (m.turn === myColor && JSON.stringify(m.board) !== n)), 5000);
+        if (st.turn === myColor) {
+          const mv = st.moves[Math.floor(Math.random() * st.moves.length)];
+          send(a, { type: 'ck-move', from: mv.from, to: mv.to });
+          steps++;
+        }
+        st = await next;
+      }
+      assert.equal(st.phase, 'over');
+      send(a, { type: 'ck-leaderboard' });
+      assert.deepEqual((await waitFor(a, (m) => m.type === 'ck-leaderboard-result')).scores, lbBefore, 'bot games are practice');
+      a.close();
+      void ib;
+    } finally { await s.stop(); }
+  });
+});

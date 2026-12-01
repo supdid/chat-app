@@ -6793,6 +6793,191 @@ function leaveBs(ws) {
   ws.bsRoom = null;
 }
 
+// ---- 🔴⚫ Checkers: 2 players (or vs Valk Bot) on the dark squares. Captures are compulsory;
+// after a capture the same piece keeps jumping if it can; reaching the far row makes a king (and
+// ends the turn). Red starts at the bottom and moves first. 40 moves in a row without a capture
+// is a draw. The server checks every step. ----
+const CK_TURN_MS = Number(process.env.CK_TURN_MS) || 90 * 1000;
+function ckNewBoard() {
+  const b = Array(64).fill(null);
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    if ((r + c) % 2 !== 1) continue;
+    if (r < 3) b[r * 8 + c] = { c: 'b', k: false };
+    else if (r > 4) b[r * 8 + c] = { c: 'r', k: false };
+  }
+  return b;
+}
+function ckDirs(piece) { return piece.k ? [[-1, -1], [-1, 1], [1, -1], [1, 1]] : piece.c === 'r' ? [[-1, -1], [-1, 1]] : [[1, -1], [1, 1]]; }
+function ckIn(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+function ckJumpsFrom(b, r, c) {
+  const p = b[r * 8 + c]; if (!p) return [];
+  const out = [];
+  for (const [dr, dc] of ckDirs(p)) {
+    const mr = r + dr, mc = c + dc, tr = r + 2 * dr, tc = c + 2 * dc;
+    if (!ckIn(tr, tc)) continue;
+    const mid = b[mr * 8 + mc];
+    if (mid && mid.c !== p.c && !b[tr * 8 + tc]) out.push({ from: [r, c], to: [tr, tc], cap: [mr, mc] });
+  }
+  return out;
+}
+function ckStepsFrom(b, r, c) {
+  const p = b[r * 8 + c]; if (!p) return [];
+  const out = [];
+  for (const [dr, dc] of ckDirs(p)) { const tr = r + dr, tc = c + dc; if (ckIn(tr, tc) && !b[tr * 8 + tc]) out.push({ from: [r, c], to: [tr, tc] }); }
+  return out;
+}
+// Legal single steps for `color` right now (respecting compulsory capture / a piece that must keep jumping).
+function ckLegal(b, color, mustFrom = null) {
+  if (mustFrom) return ckJumpsFrom(b, mustFrom[0], mustFrom[1]);
+  let jumps = [];
+  const steps = [];
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const p = b[r * 8 + c];
+    if (!p || p.c !== color) continue;
+    jumps = jumps.concat(ckJumpsFrom(b, r, c));
+    if (!jumps.length) steps.push(...ckStepsFrom(b, r, c));
+  }
+  return jumps.length ? jumps : steps;
+}
+// Apply one step to a copy; returns { board, crowned, more } (more = the piece must jump again).
+function ckApply(b, mv) {
+  const nb = b.map((x) => (x ? { ...x } : null));
+  const p = nb[mv.from[0] * 8 + mv.from[1]];
+  nb[mv.from[0] * 8 + mv.from[1]] = null;
+  nb[mv.to[0] * 8 + mv.to[1]] = p;
+  if (mv.cap) nb[mv.cap[0] * 8 + mv.cap[1]] = null;
+  let crowned = false;
+  if (!p.k && ((p.c === 'r' && mv.to[0] === 0) || (p.c === 'b' && mv.to[0] === 7))) { p.k = true; crowned = true; }
+  const more = !!mv.cap && !crowned && ckJumpsFrom(nb, mv.to[0], mv.to[1]).length > 0;
+  return { board: nb, crowned, more };
+}
+// Every complete turn (chains of jumps followed to the end) for the bot.
+function ckTurns(b, color, mustFrom = null) {
+  const out = [];
+  const walk = (board, path, from) => {
+    const moves = ckLegal(board, color, from);
+    if (!moves.length) { if (path.length) out.push({ path, board }); return; }
+    for (const mv of moves) {
+      const res = ckApply(board, mv);
+      if (res.more) walk(res.board, path.concat([mv]), mv.to);
+      else out.push({ path: path.concat([mv]), board: res.board });
+    }
+  };
+  walk(b, [], mustFrom);
+  return out;
+}
+function ckCount(b) { let r = 0, k = 0; for (const p of b) if (p) { if (p.c === 'r') r++; else k++; } return { r, b: k }; }
+function ckEval(b, color) {
+  let s = 0;
+  for (let i = 0; i < 64; i++) {
+    const p = b[i]; if (!p) continue;
+    const row = Math.floor(i / 8);
+    let v = p.k ? 1.7 : 1 + (p.c === 'r' ? 7 - row : row) * 0.04;
+    if (!p.k && ((p.c === 'r' && row === 7) || (p.c === 'b' && row === 0))) v += 0.1; // keep the back row
+    s += p.c === color ? v : -v;
+  }
+  return s;
+}
+function ckBotTurn(b, color, mustFrom) {
+  const them = color === 'r' ? 'b' : 'r';
+  let best = []; let bestScore = -Infinity;
+  for (const t of ckTurns(b, color, mustFrom)) {
+    const replies = ckTurns(t.board, them);
+    let score;
+    if (!replies.length) score = 1000;
+    else { score = Infinity; for (const rp of replies) score = Math.min(score, ckEval(rp.board, color)); }
+    score += Math.random() * 0.1;
+    if (score > bestScore + 0.001) { bestScore = score; best = [t]; } else if (Math.abs(score - bestScore) <= 0.001) best.push(t);
+  }
+  return best.length ? best[crypto.randomInt(best.length)] : null;
+}
+function broadcastCk(code, data) {
+  const room = rooms.get(code);
+  if (!room || !room.ck) return;
+  const payload = JSON.stringify(data);
+  for (const client of room.ck.clients.keys()) if (client.readyState === client.OPEN) client.send(payload);
+}
+function ckState(g) {
+  return {
+    type: 'ck-state', phase: g.phase, board: g.board, turn: g.turn, mustFrom: g.mustFrom, turnEndsAt: g.turnEndsAt, last: g.last,
+    winner: g.winner, count: ckCount(g.board), quiet: g.quiet,
+    moves: g.phase === 'playing' ? ckLegal(g.board, g.turn, g.mustFrom) : [],
+    players: g.seats.map((p) => ({ id: p.id, name: p.name, color: p.color, wins: p.wins, bot: !!p.isBot, left: !!p.left })),
+    watching: [...g.clients.values()].filter((c) => !g.seats.includes(c)).map((c) => c.name),
+    hasBot: g.seats.some((p) => p.isBot),
+  };
+}
+function ckEnd(code, g, winnerColor) {
+  clearTimeout(g.turnTimer);
+  g.phase = 'over';
+  g.turn = null;
+  g.mustFrom = null;
+  g.winner = winnerColor; // 'r' | 'b' | 'draw'
+  const wp = g.seats.find((p) => p.color === winnerColor);
+  if (wp) { wp.wins += 1; if (!g.seats.some((p) => p.isBot)) db.addLeaderboardPoint(code, 'checkers', wp.name, wp.accountId); }
+}
+function ckSetTurn(code, g, color) {
+  clearTimeout(g.turnTimer);
+  g.turn = color;
+  g.turnEndsAt = Date.now() + CK_TURN_MS;
+  if (!ckLegal(g.board, color, g.mustFrom).length) { ckEnd(code, g, color === 'r' ? 'b' : 'r'); return; } // no moves = you lose
+  g.turnTimer = setTimeout(() => {
+    if (g.phase !== 'playing' || g.turn !== color) return;
+    const t = ckTurns(g.board, color, g.mustFrom);
+    if (t.length) ckDoTurn(code, g, color, t[crypto.randomInt(t.length)].path, true);
+    broadcastCk(code, ckState(g));
+    ckMaybeBot(code, g);
+  }, CK_TURN_MS);
+}
+// Play one step; returns false if it's not allowed.
+function ckStep(code, g, color, mv, auto = false) {
+  const legal = ckLegal(g.board, color, g.mustFrom).find((x) => x.from[0] === mv.from[0] && x.from[1] === mv.from[1] && x.to[0] === mv.to[0] && x.to[1] === mv.to[1]);
+  if (!legal) return false;
+  const res = ckApply(g.board, legal);
+  g.board = res.board;
+  g.last = { from: legal.from, to: legal.to, cap: legal.cap || null, color, auto };
+  g.quiet = legal.cap ? 0 : g.quiet + 1;
+  const { r, b } = ckCount(g.board);
+  if (!r || !b) { ckEnd(code, g, r ? 'r' : 'b'); return true; }
+  if (g.quiet >= 80) { ckEnd(code, g, 'draw'); return true; } // 40 moves each without a capture
+  if (res.more) { g.mustFrom = legal.to; ckSetTurn(code, g, color); } else { g.mustFrom = null; ckSetTurn(code, g, color === 'r' ? 'b' : 'r'); }
+  return true;
+}
+function ckDoTurn(code, g, color, path, auto = false) {
+  for (const mv of path) { if (g.phase !== 'playing' || g.turn !== color) break; ckStep(code, g, color, mv, auto); }
+}
+function ckMaybeBot(code, g) {
+  if (g.phase !== 'playing') return;
+  const bot = g.seats.find((p) => p.isBot && p.color === g.turn);
+  if (!bot) return;
+  const color = g.turn;
+  setTimeout(() => {
+    if (g.phase !== 'playing' || g.turn !== color) return;
+    const t = ckBotTurn(g.board, color, g.mustFrom);
+    if (t) ckDoTurn(code, g, color, t.path);
+    broadcastCk(code, ckState(g));
+    ckMaybeBot(code, g);
+  }, botThinkMs());
+}
+function leaveCk(ws) {
+  const code = ws.ckRoom;
+  if (!code) return;
+  const room = rooms.get(code);
+  const g = room && room.ck;
+  if (g) {
+    const me = g.clients.get(ws);
+    g.clients.delete(ws);
+    if (me) {
+      clearRoomActivity(code, me.name);
+      if (g.phase !== 'playing') g.seats = g.seats.filter((p) => p !== me);
+      else if (g.seats.includes(me)) { me.left = true; ckEnd(code, g, me.color === 'r' ? 'b' : 'r'); }
+    }
+    if (g.clients.size === 0) { clearTimeout(g.turnTimer); delete room.ck; }
+    else broadcastCk(code, ckState(g));
+  }
+  ws.ckRoom = null;
+}
+
 // ---- Type Race: everyone types the same passage; live progress, server-timed WPM. ----
 const TR_PASSAGES = [
   'The quick brown fox jumps over the lazy dog while the sleepy cat watches from a sunny window.',
@@ -9819,6 +10004,89 @@ wss.on('connection', (ws, req) => {
 
     if (msg.type === 'bs-leave') { leaveBs(ws); return; }
 
+    if (msg.type === 'ck-join') {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = String(msg.code || '').toUpperCase().trim();
+      const name = String(msg.name || 'Player').slice(0, 30).trim() || 'Player';
+      if (!code) return;
+      if (db.isBannedFromRoom(code, ws.accountId || null, name)) { send(ws, { type: 'ck-join-error', message: "You've been banned from this room" }); return; }
+      if (ws.ckRoom === code) return;
+      if (ws.ckRoom) leaveCk(ws);
+      const room = getOrCreateRoom(code);
+      if (!room.ck) room.ck = { clients: new Map(), seats: [], phase: 'lobby', board: ckNewBoard(), turn: null, mustFrom: null, turnEndsAt: 0, turnTimer: null, last: null, winner: null, quiet: 0 };
+      const g = room.ck;
+      if (g.clients.size >= MAX_GAME_PLAYERS) { send(ws, { type: 'ck-full' }); return; }
+      const me = { id: crypto.randomUUID(), name, color: null, wins: 0, accountId: ws.scoreAccountId || null };
+      ws.ckRoom = code;
+      g.clients.set(ws, me);
+      if (g.phase !== 'playing' && g.seats.length < 2) g.seats.push(me);
+      send(ws, { type: 'ck-init', id: me.id });
+      broadcastCk(code, ckState(g));
+      setRoomActivity(code, name, 'ck');
+      return;
+    }
+
+    if ((msg.type === 'ck-add-bot' || msg.type === 'ck-remove-bot') && ws.ckRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = ws.ckRoom;
+      const g = rooms.get(code) && rooms.get(code).ck;
+      if (!g || g.phase === 'playing') return;
+      if (msg.type === 'ck-remove-bot') g.seats = g.seats.filter((p) => !p.isBot);
+      else if (!g.seats.some((p) => p.isBot)) {
+        if (g.seats.length >= 2) { send(ws, { type: 'ck-error', message: 'Two people are already playing — no room for the bot.' }); return; }
+        g.seats.push({ id: crypto.randomUUID(), name: '🤖 Valk Bot', isBot: true, color: null, wins: 0, accountId: null });
+      }
+      broadcastCk(code, ckState(g));
+      return;
+    }
+
+    if (msg.type === 'ck-start' && ws.ckRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = ws.ckRoom;
+      const g = rooms.get(code) && rooms.get(code).ck;
+      if (!g || g.phase === 'playing') return;
+      const me = g.clients.get(ws);
+      const bots = g.seats.filter((p) => p.isBot);
+      g.seats = [...g.clients.values()].filter((p) => g.seats.includes(p) && !p.left).slice(0, 2 - bots.length);
+      for (const p of g.clients.values()) if (!g.seats.includes(p) && g.seats.length + bots.length < 2) g.seats.push(p);
+      g.seats.push(...bots);
+      if (!g.seats.includes(me)) { send(ws, { type: 'ck-error', message: 'Two people are already playing — you can watch.' }); return; }
+      if (g.seats.length < 2) { send(ws, { type: 'ck-error', message: 'You need 2 players — invite someone or play Valk Bot!' }); return; }
+      // swap colours each game so both get to go first
+      const red = g.lastRed && g.seats.find((p) => p.id !== g.lastRed) ? g.seats.find((p) => p.id !== g.lastRed) : g.seats[crypto.randomInt(2)];
+      for (const p of g.seats) { p.color = p === red ? 'r' : 'b'; p.left = false; }
+      g.lastRed = red.id;
+      g.board = ckNewBoard();
+      g.last = null; g.winner = null; g.mustFrom = null; g.quiet = 0;
+      g.phase = 'playing';
+      ckSetTurn(code, g, 'r');
+      broadcastCk(code, ckState(g));
+      ckMaybeBot(code, g);
+      return;
+    }
+
+    if (msg.type === 'ck-move' && ws.ckRoom) {
+      const code = ws.ckRoom;
+      const g = rooms.get(code) && rooms.get(code).ck;
+      const me = g && g.clients.get(ws);
+      if (!g || !me || g.phase !== 'playing' || me.color !== g.turn) return;
+      const from = [Math.floor(+(msg.from || [])[0]), Math.floor(+(msg.from || [])[1])];
+      const to = [Math.floor(+(msg.to || [])[0]), Math.floor(+(msg.to || [])[1])];
+      if (!ckIn(from[0], from[1]) || !ckIn(to[0], to[1])) return;
+      if (!ckStep(code, g, me.color, { from, to })) { send(ws, { type: 'ck-error', message: "That move isn't allowed — remember, if you can jump, you must!" }); return; }
+      broadcastCk(code, ckState(g));
+      ckMaybeBot(code, g);
+      return;
+    }
+
+    if (msg.type === 'ck-leaderboard' && ws.ckRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      send(ws, { type: 'ck-leaderboard-result', scores: db.getLeaderboard(ws.ckRoom, 'checkers', 10) });
+      return;
+    }
+
+    if (msg.type === 'ck-leave') { leaveCk(ws); return; }
+
     if (msg.type === 'tr-join') {
       if (isWsMsgRateLimited(ws)) return;
       const code = String(msg.code || '').toUpperCase().trim();
@@ -12702,6 +12970,7 @@ wss.on('connection', (ws, req) => {
     if (ws.slRoom) leaveSl(ws);
     if (ws.rvRoom) leaveRv(ws);
     if (ws.bsRoom) leaveBs(ws);
+    if (ws.ckRoom) leaveCk(ws);
     if (ws.arcadeRoom && ws.arcadeName) clearRoomActivity(ws.arcadeRoom, ws.arcadeName);
     // Only end the stream if this closing socket is the one actually on file — see the identity
     // guard added to scorpture-go-live/scorpture-end-live above; without it, a stale tab that had
@@ -12807,7 +13076,7 @@ const INVITE_GAMES = {
   fighterplane: ['fighterplane.html', '🛩️ Fighter Plane'], geometrywave: ['geometrywave.html', '🔺 Geometry Wave'],
   stickfighter: ['stickfighter.html', '🥊 Stick Fighter'], whiteboard: ['whiteboard.html', '🖌️ Whiteboard'], hello: ['hello.html', '👋 Hello'],
   minesweeper: ['minesweeper.html', '💣 Minesweeper'], memory: ['memory.html', '🧠 Memory Match'],
-  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'], snakes: ['snakes.html', '🐍 Snakes & Ladders'], reversi: ['reversi.html', '⚫ Reversi'], battleship: ['battleship.html', '🚢 Battleship'], stack: ['stack.html', '🏙️ Skyline Stack'],
+  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'], snakes: ['snakes.html', '🐍 Snakes & Ladders'], reversi: ['reversi.html', '⚫ Reversi'], battleship: ['battleship.html', '🚢 Battleship'], stack: ['stack.html', '🏙️ Skyline Stack'], checkers: ['checkers.html', '🔴 Checkers'],
 };
 const ROOM_ACCENTS = ['sunset', 'grape', 'candy', 'fire', 'ocean', 'gold', 'forest', 'mono'];
 const SCHEDULE_MAX_AHEAD_MS = 30 * 24 * 60 * 60 * 1000;
@@ -12966,6 +13235,7 @@ function isRoomFullyEmpty(room) {
   if (room.sl && room.sl.clients && room.sl.clients.size > 0) return false;
   if (room.rv && room.rv.clients && room.rv.clients.size > 0) return false;
   if (room.bs && room.bs.clients && room.bs.clients.size > 0) return false;
+  if (room.ck && room.ck.clients && room.ck.clients.size > 0) return false;
   return true;
 }
 setInterval(() => {
