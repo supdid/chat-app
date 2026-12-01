@@ -6978,6 +6978,137 @@ function leaveCk(ws) {
   ws.ckRoom = null;
 }
 
+// ---- 🥣 Mancala (Kalah): 2 players or vs Valk Bot. Pits 0–5 are player A's (store 6), 7–12
+// player B's (store 13). Pick one of your pits; its seeds are sown one per pit counter-clockwise
+// (skipping the other player's store). Last seed in your store = another turn; last seed in an
+// empty pit on your side = capture it plus the seeds opposite. When one side is empty the game
+// ends and the other side's seeds go to its owner. ----
+const MC_TURN_MS = Number(process.env.MC_TURN_MS) || 60 * 1000;
+function mcNewBoard() { const b = Array(14).fill(4); b[6] = 0; b[13] = 0; return b; }
+function mcPits(side) { return side === 0 ? [0, 1, 2, 3, 4, 5] : [7, 8, 9, 10, 11, 12]; }
+function mcStore(side) { return side === 0 ? 6 : 13; }
+// Returns { board, again, over, captured } — doesn't touch the original board.
+function mcSow(board, side, pit) {
+  const b = board.slice();
+  let seeds = b[pit];
+  b[pit] = 0;
+  let i = pit;
+  const skip = mcStore(1 - side);
+  while (seeds > 0) { i = (i + 1) % 14; if (i === skip) continue; b[i]++; seeds--; }
+  let again = i === mcStore(side);
+  let captured = 0;
+  if (!again && mcPits(side).includes(i) && b[i] === 1 && b[12 - i] > 0) {
+    captured = b[12 - i] + 1;
+    b[mcStore(side)] += captured;
+    b[i] = 0; b[12 - i] = 0;
+  }
+  let over = false;
+  if (mcPits(0).every((x) => !b[x]) || mcPits(1).every((x) => !b[x])) {
+    over = true; again = false;
+    for (const sd of [0, 1]) for (const x of mcPits(sd)) { b[mcStore(sd)] += b[x]; b[x] = 0; }
+  }
+  return { board: b, again, over, captured };
+}
+function mcMoves(b, side) { return mcPits(side).filter((x) => b[x] > 0); }
+function mcSearch(b, side, me, depth) {
+  const moves = mcMoves(b, side);
+  if (depth === 0 || !moves.length) return b[mcStore(me)] - b[mcStore(1 - me)];
+  let best = side === me ? -Infinity : Infinity;
+  for (const pit of moves) {
+    const r = mcSow(b, side, pit);
+    const v = r.over ? (r.board[mcStore(me)] - r.board[mcStore(1 - me)]) * 10 : mcSearch(r.board, r.again ? side : 1 - side, me, depth - 1);
+    best = side === me ? Math.max(best, v) : Math.min(best, v);
+  }
+  return best;
+}
+function mcBotPick(b, side) {
+  let best = []; let bestV = -Infinity;
+  for (const pit of mcMoves(b, side)) {
+    const r = mcSow(b, side, pit);
+    const v = (r.over ? (r.board[mcStore(side)] - r.board[mcStore(1 - side)]) * 10 : mcSearch(r.board, r.again ? side : 1 - side, side, 4)) + Math.random() * 0.3;
+    if (v > bestV) { bestV = v; best = [pit]; }
+  }
+  return best[0];
+}
+function broadcastMc(code, data) {
+  const room = rooms.get(code);
+  if (!room || !room.mc) return;
+  const payload = JSON.stringify(data);
+  for (const client of room.mc.clients.keys()) if (client.readyState === client.OPEN) client.send(payload);
+}
+function mcState(g) {
+  return {
+    type: 'mc-state', phase: g.phase, board: g.board, turn: g.turn, turnEndsAt: g.turnEndsAt, last: g.last, winner: g.winner,
+    players: g.seats.map((p) => ({ id: p.id, name: p.name, side: p.side, wins: p.wins, bot: !!p.isBot, left: !!p.left })),
+    watching: [...g.clients.values()].filter((c) => !g.seats.includes(c)).map((c) => c.name),
+    hasBot: g.seats.some((p) => p.isBot),
+  };
+}
+function mcEnd(code, g, forfeitSide = null) {
+  clearTimeout(g.turnTimer);
+  g.phase = 'over';
+  g.turn = null;
+  const a = g.board[6], b = g.board[13];
+  let win = a > b ? 0 : b > a ? 1 : 'draw';
+  if (forfeitSide !== null) win = 1 - forfeitSide;
+  g.winner = win;
+  const wp = g.seats.find((p) => p.side === win);
+  if (wp) { wp.wins += 1; if (!g.seats.some((p) => p.isBot)) db.addLeaderboardPoint(code, 'mancala', wp.name, wp.accountId); }
+}
+function mcSetTurn(code, g, side) {
+  clearTimeout(g.turnTimer);
+  g.turn = side;
+  g.turnEndsAt = Date.now() + MC_TURN_MS;
+  g.turnTimer = setTimeout(() => {
+    if (g.phase !== 'playing' || g.turn !== side) return;
+    const moves = mcMoves(g.board, side);
+    if (moves.length) mcPlay(code, g, side, moves[crypto.randomInt(moves.length)], true);
+    broadcastMc(code, mcState(g));
+    mcMaybeBot(code, g);
+  }, MC_TURN_MS);
+}
+function mcPlay(code, g, side, pit, auto = false) {
+  if (!mcPits(side).includes(pit) || !g.board[pit]) return false;
+  const r = mcSow(g.board, side, pit);
+  g.board = r.board;
+  g.n = (g.n || 0) + 1;
+  g.last = { n: g.n, side, pit, again: r.again, captured: r.captured, auto };
+  if (r.over) mcEnd(code, g);
+  else mcSetTurn(code, g, r.again ? side : 1 - side);
+  return true;
+}
+function mcMaybeBot(code, g) {
+  if (g.phase !== 'playing') return;
+  const bot = g.seats.find((p) => p.isBot && p.side === g.turn);
+  if (!bot) return;
+  const side = g.turn;
+  const n = g.n;
+  setTimeout(() => {
+    if (g.phase !== 'playing' || g.turn !== side || g.n !== n) return;
+    mcPlay(code, g, side, mcBotPick(g.board, side));
+    broadcastMc(code, mcState(g));
+    mcMaybeBot(code, g);
+  }, botThinkMs());
+}
+function leaveMc(ws) {
+  const code = ws.mcRoom;
+  if (!code) return;
+  const room = rooms.get(code);
+  const g = room && room.mc;
+  if (g) {
+    const me = g.clients.get(ws);
+    g.clients.delete(ws);
+    if (me) {
+      clearRoomActivity(code, me.name);
+      if (g.phase !== 'playing') g.seats = g.seats.filter((p) => p !== me);
+      else if (g.seats.includes(me)) { me.left = true; mcEnd(code, g, me.side); }
+    }
+    if (g.clients.size === 0) { clearTimeout(g.turnTimer); delete room.mc; }
+    else broadcastMc(code, mcState(g));
+  }
+  ws.mcRoom = null;
+}
+
 // ---- Type Race: everyone types the same passage; live progress, server-timed WPM. ----
 const TR_PASSAGES = [
   'The quick brown fox jumps over the lazy dog while the sleepy cat watches from a sunny window.',
@@ -10087,6 +10218,86 @@ wss.on('connection', (ws, req) => {
 
     if (msg.type === 'ck-leave') { leaveCk(ws); return; }
 
+    if (msg.type === 'mc-join') {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = String(msg.code || '').toUpperCase().trim();
+      const name = String(msg.name || 'Player').slice(0, 30).trim() || 'Player';
+      if (!code) return;
+      if (db.isBannedFromRoom(code, ws.accountId || null, name)) { send(ws, { type: 'mc-join-error', message: "You've been banned from this room" }); return; }
+      if (ws.mcRoom === code) return;
+      if (ws.mcRoom) leaveMc(ws);
+      const room = getOrCreateRoom(code);
+      if (!room.mc) room.mc = { clients: new Map(), seats: [], phase: 'lobby', board: mcNewBoard(), turn: null, turnEndsAt: 0, turnTimer: null, last: null, winner: null, n: 0 };
+      const g = room.mc;
+      if (g.clients.size >= MAX_GAME_PLAYERS) { send(ws, { type: 'mc-full' }); return; }
+      const me = { id: crypto.randomUUID(), name, side: null, wins: 0, accountId: ws.scoreAccountId || null };
+      ws.mcRoom = code;
+      g.clients.set(ws, me);
+      if (g.phase !== 'playing' && g.seats.length < 2) g.seats.push(me);
+      send(ws, { type: 'mc-init', id: me.id });
+      broadcastMc(code, mcState(g));
+      setRoomActivity(code, name, 'mc');
+      return;
+    }
+
+    if ((msg.type === 'mc-add-bot' || msg.type === 'mc-remove-bot') && ws.mcRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = ws.mcRoom;
+      const g = rooms.get(code) && rooms.get(code).mc;
+      if (!g || g.phase === 'playing') return;
+      if (msg.type === 'mc-remove-bot') g.seats = g.seats.filter((p) => !p.isBot);
+      else if (!g.seats.some((p) => p.isBot)) {
+        if (g.seats.length >= 2) { send(ws, { type: 'mc-error', message: 'Two people are already playing — no room for the bot.' }); return; }
+        g.seats.push({ id: crypto.randomUUID(), name: '🤖 Valk Bot', isBot: true, side: null, wins: 0, accountId: null });
+      }
+      broadcastMc(code, mcState(g));
+      return;
+    }
+
+    if (msg.type === 'mc-start' && ws.mcRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = ws.mcRoom;
+      const g = rooms.get(code) && rooms.get(code).mc;
+      if (!g || g.phase === 'playing') return;
+      const me = g.clients.get(ws);
+      const bots = g.seats.filter((p) => p.isBot);
+      g.seats = [...g.clients.values()].filter((p) => g.seats.includes(p) && !p.left).slice(0, 2 - bots.length);
+      for (const p of g.clients.values()) if (!g.seats.includes(p) && g.seats.length + bots.length < 2) g.seats.push(p);
+      g.seats.push(...bots);
+      if (!g.seats.includes(me)) { send(ws, { type: 'mc-error', message: 'Two people are already playing — you can watch.' }); return; }
+      if (g.seats.length < 2) { send(ws, { type: 'mc-error', message: 'You need 2 players — invite someone or play Valk Bot!' }); return; }
+      const first = g.lastFirst && g.seats.find((p) => p.id !== g.lastFirst) ? g.seats.find((p) => p.id !== g.lastFirst) : g.seats[crypto.randomInt(2)];
+      for (const p of g.seats) { p.side = p === first ? 0 : 1; p.left = false; }
+      g.lastFirst = first.id;
+      g.board = mcNewBoard();
+      g.last = null; g.winner = null; g.n = 0;
+      g.phase = 'playing';
+      mcSetTurn(code, g, 0);
+      broadcastMc(code, mcState(g));
+      mcMaybeBot(code, g);
+      return;
+    }
+
+    if (msg.type === 'mc-move' && ws.mcRoom) {
+      const code = ws.mcRoom;
+      const g = rooms.get(code) && rooms.get(code).mc;
+      const me = g && g.clients.get(ws);
+      if (!g || !me || g.phase !== 'playing' || me.side !== g.turn) return;
+      const pit = Math.floor(+msg.pit);
+      if (!Number.isInteger(pit) || !mcPlay(code, g, me.side, pit)) return;
+      broadcastMc(code, mcState(g));
+      mcMaybeBot(code, g);
+      return;
+    }
+
+    if (msg.type === 'mc-leaderboard' && ws.mcRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      send(ws, { type: 'mc-leaderboard-result', scores: db.getLeaderboard(ws.mcRoom, 'mancala', 10) });
+      return;
+    }
+
+    if (msg.type === 'mc-leave') { leaveMc(ws); return; }
+
     if (msg.type === 'tr-join') {
       if (isWsMsgRateLimited(ws)) return;
       const code = String(msg.code || '').toUpperCase().trim();
@@ -12971,6 +13182,7 @@ wss.on('connection', (ws, req) => {
     if (ws.rvRoom) leaveRv(ws);
     if (ws.bsRoom) leaveBs(ws);
     if (ws.ckRoom) leaveCk(ws);
+    if (ws.mcRoom) leaveMc(ws);
     if (ws.arcadeRoom && ws.arcadeName) clearRoomActivity(ws.arcadeRoom, ws.arcadeName);
     // Only end the stream if this closing socket is the one actually on file — see the identity
     // guard added to scorpture-go-live/scorpture-end-live above; without it, a stale tab that had
@@ -13076,7 +13288,7 @@ const INVITE_GAMES = {
   fighterplane: ['fighterplane.html', '🛩️ Fighter Plane'], geometrywave: ['geometrywave.html', '🔺 Geometry Wave'],
   stickfighter: ['stickfighter.html', '🥊 Stick Fighter'], whiteboard: ['whiteboard.html', '🖌️ Whiteboard'], hello: ['hello.html', '👋 Hello'],
   minesweeper: ['minesweeper.html', '💣 Minesweeper'], memory: ['memory.html', '🧠 Memory Match'],
-  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'], snakes: ['snakes.html', '🐍 Snakes & Ladders'], reversi: ['reversi.html', '⚫ Reversi'], battleship: ['battleship.html', '🚢 Battleship'], stack: ['stack.html', '🏙️ Skyline Stack'], checkers: ['checkers.html', '🔴 Checkers'], blockdrop: ['blockdrop.html', '🧱 Block Drop'],
+  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'], snakes: ['snakes.html', '🐍 Snakes & Ladders'], reversi: ['reversi.html', '⚫ Reversi'], battleship: ['battleship.html', '🚢 Battleship'], stack: ['stack.html', '🏙️ Skyline Stack'], checkers: ['checkers.html', '🔴 Checkers'], blockdrop: ['blockdrop.html', '🧱 Block Drop'], mancala: ['mancala.html', '🥣 Mancala'],
 };
 const ROOM_ACCENTS = ['sunset', 'grape', 'candy', 'fire', 'ocean', 'gold', 'forest', 'mono'];
 const SCHEDULE_MAX_AHEAD_MS = 30 * 24 * 60 * 60 * 1000;
@@ -13236,6 +13448,7 @@ function isRoomFullyEmpty(room) {
   if (room.rv && room.rv.clients && room.rv.clients.size > 0) return false;
   if (room.bs && room.bs.clients && room.bs.clients.size > 0) return false;
   if (room.ck && room.ck.clients && room.ck.clients.size > 0) return false;
+  if (room.mc && room.mc.clients && room.mc.clients.size > 0) return false;
   return true;
 }
 setInterval(() => {

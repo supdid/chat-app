@@ -9852,3 +9852,77 @@ describe('Checkers (2026-12-01)', () => {
     } finally { await s.stop(); }
   });
 });
+
+describe('Mancala (2026-12-01)', () => {
+  test('every move matches the rules (sowing, extra turn, capture, end sweep); bot games are practice', async () => {
+    const s = await startTestServer({ BOT_THINK_MS: '5' }, 3255);
+    // independent re-implementation of the rules to check the server against
+    const sow = (board, side, pit) => {
+      const b = board.slice(); let seeds = b[pit]; b[pit] = 0; let i = pit;
+      const myStore = side === 0 ? 6 : 13; const skip = side === 0 ? 13 : 6;
+      while (seeds > 0) { i = (i + 1) % 14; if (i === skip) continue; b[i]++; seeds--; }
+      let again = i === myStore;
+      const mine = side === 0 ? (x) => x >= 0 && x <= 5 : (x) => x >= 7 && x <= 12;
+      if (!again && mine(i) && b[i] === 1 && b[12 - i] > 0) { b[myStore] += b[12 - i] + 1; b[i] = 0; b[12 - i] = 0; }
+      const empty = (sd) => (sd === 0 ? [0, 1, 2, 3, 4, 5] : [7, 8, 9, 10, 11, 12]).every((x) => !b[x]);
+      let over = false;
+      if (empty(0) || empty(1)) { over = true; again = false; for (let x = 0; x <= 5; x++) { b[6] += b[x]; b[x] = 0; } for (let x = 7; x <= 12; x++) { b[13] += b[x]; b[x] = 0; } }
+      return { b, again, over };
+    };
+    try {
+      const conn = () => new Promise((res) => { const w = new WebSocket('ws://localhost:3255'); w.on('open', () => res(w)); });
+      const a = await conn(); const b = await conn();
+      send(a, { type: 'mc-join', code: 'MANCA', name: 'Ada' });
+      const ia = await waitFor(a, (m) => m.type === 'mc-init');
+      send(b, { type: 'mc-join', code: 'MANCA', name: 'Bo' });
+      await waitFor(b, (m) => m.type === 'mc-init');
+      const started = waitFor(a, (m) => m.type === 'mc-state' && m.phase === 'playing');
+      send(a, { type: 'mc-start' });
+      let st = await started;
+      assert.deepEqual(st.board, [4, 4, 4, 4, 4, 4, 0, 4, 4, 4, 4, 4, 4, 0]);
+      let moves = 0; let sawAgain = false;
+      while (st.phase === 'playing' && moves < 200) {
+        const side = st.turn;
+        const ws = st.players.find((p) => p.side === side).id === ia.id ? a : b;
+        const pits = (side === 0 ? [0, 1, 2, 3, 4, 5] : [7, 8, 9, 10, 11, 12]).filter((x) => st.board[x] > 0);
+        const pit = pits[Math.floor(Math.random() * pits.length)];
+        const expect = sow(st.board, side, pit);
+        const next = waitFor(a, (m) => m.type === 'mc-state' && m.last && m.last.n === (st.last ? st.last.n : 0) + 1, 3000);
+        send(ws, { type: 'mc-move', pit });
+        const ns = await next;
+        assert.deepEqual(ns.board, expect.b, 'board matches the rules');
+        assert.equal(ns.board.reduce((x, y) => x + y, 0), 48, 'no seeds appear or vanish');
+        if (!expect.over) assert.equal(ns.turn, expect.again ? side : 1 - side);
+        if (expect.again) sawAgain = true;
+        st = ns; moves++;
+      }
+      assert.equal(st.phase, 'over');
+      assert.ok(sawAgain, 'someone got an extra turn');
+      // vs the bot
+      b.close();
+      await sleep(300);
+      send(a, { type: 'mc-add-bot' });
+      await waitFor(a, (m) => m.type === 'mc-state' && m.hasBot);
+      await sleep(6500);
+      send(a, { type: 'mc-leaderboard' });
+      const lbBefore = (await waitFor(a, (m) => m.type === 'mc-leaderboard-result')).scores;
+      send(a, { type: 'mc-start' });
+      st = await waitFor(a, (m) => m.type === 'mc-state' && m.phase === 'playing');
+      const mySide = st.players.find((p) => p.id === ia.id).side;
+      let guard = 0;
+      while (st.phase === 'playing' && guard++ < 300) {
+        const n = st.last ? st.last.n : 0;
+        const next = waitFor(a, (m) => m.type === 'mc-state' && (m.phase !== 'playing' || (m.turn === mySide && m.last && m.last.n > n)), 5000);
+        if (st.turn === mySide) {
+          const pits = (mySide === 0 ? [0, 1, 2, 3, 4, 5] : [7, 8, 9, 10, 11, 12]).filter((x) => st.board[x] > 0);
+          send(a, { type: 'mc-move', pit: pits[Math.floor(Math.random() * pits.length)] });
+        }
+        st = await next;
+      }
+      assert.equal(st.phase, 'over');
+      send(a, { type: 'mc-leaderboard' });
+      assert.deepEqual((await waitFor(a, (m) => m.type === 'mc-leaderboard-result')).scores, lbBefore, 'bot games are practice');
+      a.close();
+    } finally { await s.stop(); }
+  });
+});

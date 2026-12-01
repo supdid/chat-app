@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Mancala</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="mancala.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1e140a">
+</head>
+<body>
+  <a id="back-link" href="index.html">&larr; Back to chat</a>
+  <main id="app">
+    <h1>🥣 Mancala</h1>
+    <p class="tagline">Tap one of your pits to sow its seeds to the right. End in your store = go again. End in an empty pit on your side = steal the seeds opposite! Most seeds in your store wins.</p>
+    <div id="status" class="status" aria-live="polite">Connecting…</div>
+    <div id="board" class="board">
+      <div id="store-left" class="store"></div>
+      <div class="rows"><div id="row-top" class="row"></div><div id="row-bottom" class="row"></div></div>
+      <div id="store-right" class="store"></div>
+    </div>
+    <div id="names" class="names"><span id="name-top"></span><span id="name-bottom"></span></div>
+    <div id="lobby" class="controls">
+      <button id="start-btn" class="primary" type="button">Start game</button>
+      <button id="bot-btn" class="secondary" type="button">🤖 Play vs Valk Bot</button>
+      <button id="invite-btn" class="secondary" type="button">📣 Invite the chat room</button>
+    </div>
+    <section class="panel">
+      <h2>🏆 Most wins in this room</h2>
+      <ol id="leaderboard" class="list"><li class="muted">Loading…</li></ol>
+    </section>
+  </main>
+  <script src="error-report.js"></script>
+  <script src="mancala.js"></script>
+  <script src="update-prompt.js"></script>
+</body>
+</html>
