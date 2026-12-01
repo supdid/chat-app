@@ -28,3 +28,8 @@ button.secondary { padding: 0.65rem 1rem; font-size: 0.95rem; font-weight: 700; 
 .yesterday { text-align: left; color: #cbb8e8; }
 .yesterday summary { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { #answer.wrong { animation: none; } }
+
+.room-board { text-align: left; background: rgba(255,255,255,0.05); border-radius: 12px; padding: 0.6rem 0.8rem; }
+.rb-title { font-weight: 800; margin-bottom: 0.3rem; }
+.room-board ol { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 0.15rem; }
+.room-board .me { color: #ffd166; font-weight: 800; }

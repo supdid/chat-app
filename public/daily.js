@@ -67,6 +67,33 @@ function finish() {
   delete st.progress;
   save(st);
   showDone(res);
+  roomBoard(res, true);
+}
+
+// Post today's result to the room's board (once), then show who else did it today.
+let boardWs = null;
+function roomBoard(res, submit) {
+  if (!roomCode) return;
+  try { boardWs = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`); } catch { return; }
+  boardWs.addEventListener('open', () => {
+    const right = res.marks.filter((m) => m === '✅').length;
+    boardWs.send(JSON.stringify(submit
+      ? { type: 'daily-submit', code: roomCode, name: myName || 'Player', date: daily.date, right, secs: Math.max(1, res.secs), accountToken: localStorage.getItem('valk-account-token') }
+      : { type: 'daily-board', code: roomCode }));
+  });
+  boardWs.addEventListener('message', (ev) => {
+    let d; try { d = JSON.parse(ev.data); } catch { return; }
+    if (d.type !== 'daily-board') return;
+    const list = $('room-board-list'); list.textContent = '';
+    for (const r of d.rows) {
+      const li = document.createElement('li');
+      li.textContent = `${r.name} — ${'✅'.repeat(r.right)}${'❌'.repeat(3 - r.right)} in ${fmt(r.secs)}`;
+      if (r.name === myName) li.className = 'me';
+      list.appendChild(li);
+    }
+    $('room-board').classList.toggle('hidden', !d.rows.length);
+    boardWs.close();
+  });
 }
 
 function showDone(res) {
@@ -126,7 +153,7 @@ $('skip-btn').addEventListener('click', () => next('❌'));
   }
   $('title').textContent = `📅 Valk Daily #${daily.number}`;
   const st = load();
-  if (st.results && st.results[daily.date]) { showDone(st.results[daily.date]); return; }
+  if (st.results && st.results[daily.date]) { showDone(st.results[daily.date]); roomBoard(st.results[daily.date], false); return; }
   if (st.progress && st.progress.date === daily.date) { index = st.progress.index; marks = st.progress.marks; startedAt = st.progress.startedAt; }
   else { startedAt = Date.now(); }
   tick = setInterval(() => { $('timer').textContent = fmt((Date.now() - startedAt) / 1000); }, 500);

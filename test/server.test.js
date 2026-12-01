@@ -10036,3 +10036,23 @@ describe('game results in the room chat (2026-12-01)', () => {
     } finally { await s.stop(); }
   });
 });
+
+describe('Valk Daily room board (2026-12-01)', () => {
+  test("today's results are ranked (more right, then faster); other days are refused", async () => {
+    const s = await startTestServer({ DAILY_TODAY: '2026-12-09' }, 3258);
+    try {
+      const conn = () => new Promise((res) => { const w = new WebSocket('ws://localhost:3258'); w.on('open', () => res(w)); });
+      const a = await conn();
+      send(a, { type: 'daily-submit', code: 'DAILY', name: 'Slow3', date: '2026-12-09', right: 3, secs: 95 });
+      await waitFor(a, (m) => m.type === 'daily-board');
+      send(a, { type: 'daily-submit', code: 'DAILY', name: 'Fast2', date: '2026-12-09', right: 2, secs: 20 });
+      await waitFor(a, (m) => m.type === 'daily-board');
+      send(a, { type: 'daily-submit', code: 'DAILY', name: 'Fast3', date: '2026-12-09', right: 3, secs: 40 });
+      const board = await waitFor(a, (m) => m.type === 'daily-board');
+      assert.deepEqual(board.rows.map((r) => [r.name, r.right, r.secs]), [['Fast3', 3, 40], ['Slow3', 3, 95], ['Fast2', 2, 20]]);
+      send(a, { type: 'daily-submit', code: 'DAILY', name: 'Cheat', date: '2026-12-08', right: 3, secs: 1 });
+      assert.match((await waitFor(a, (m) => m.type === 'daily-error')).message, /different day/);
+      a.close();
+    } finally { await s.stop(); }
+  });
+});

@@ -10439,6 +10439,28 @@ wss.on('connection', (ws, req) => {
 
     if (msg.type === 'mc-leave') { leaveMc(ws); return; }
 
+    // 📅 Valk Daily: results go on a per-room board for today (more right answers first, then
+    // faster). score = right * 10000 + (9999 − seconds).
+    if ((msg.type === 'daily-submit' || msg.type === 'daily-board') && typeof msg.code === 'string') {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = String(msg.code || '').toUpperCase().trim().slice(0, 12);
+      const date = dailyToday();
+      if (!code) return;
+      if (msg.type === 'daily-submit') {
+        const name = String(msg.name || 'Player').slice(0, 30).trim() || 'Player';
+        if (db.isBannedFromRoom(code, ws.accountId || null, name)) return;
+        if (msg.date !== date) { send(ws, { type: 'daily-error', message: 'That was a different day’s Daily.' }); return; }
+        const right = Math.floor(+msg.right);
+        const secs = Math.floor(+msg.secs);
+        if (!(right >= 0 && right <= 3) || !(secs >= 1 && secs <= 9999)) return;
+        const acct = typeof msg.accountToken === 'string' && msg.accountToken ? db.getSessionAccount(msg.accountToken) : null;
+        db.bumpLeaderboard(code, `daily-${date}`, name, right * 10000 + (9999 - secs), acct ? acct.id : (ws.accountId || null));
+      }
+      const rows = db.getLeaderboard(code, `daily-${date}`, 10).map((r) => ({ name: r.name, right: Math.floor(r.score / 10000), secs: 9999 - (r.score % 10000) }));
+      send(ws, { type: 'daily-board', date, rows });
+      return;
+    }
+
     if (msg.type === 'wh-join') {
       if (isWsMsgRateLimited(ws)) return;
       const code = String(msg.code || '').toUpperCase().trim();
