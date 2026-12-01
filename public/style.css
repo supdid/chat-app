@@ -223,6 +223,7 @@ body {
 
 #join-room-form input {
   flex: 1;
+  min-width: 0; /* let the code box shrink so "Join room" stays beside it on phones */
   text-transform: uppercase;
 }
 
