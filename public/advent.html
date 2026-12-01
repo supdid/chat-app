@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Valk Advent Calendar</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="advent.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0d2238">
+</head>
+<body>
+  <a id="back-link" href="index.html">&larr; Back to chat</a>
+  <main id="app">
+    <h1>🎄 Advent Calendar</h1>
+    <p class="tagline" id="tagline">A new door opens every day until Christmas.</p>
+    <div id="doors" class="doors" role="list"></div>
+    <section id="reveal" class="reveal hidden" role="dialog" aria-modal="true" aria-labelledby="reveal-title">
+      <div class="reveal-card">
+        <div id="reveal-day" class="reveal-day"></div>
+        <div id="reveal-emoji" class="reveal-emoji"></div>
+        <h2 id="reveal-title"></h2>
+        <p id="reveal-text"></p>
+        <button id="reveal-close" type="button" class="primary">Close</button>
+      </div>
+    </section>
+  </main>
+  <script src="advent.js"></script>
+</body>
+</html>

@@ -6758,6 +6758,7 @@ function handleReminderCommand(raw) {
     ws.send(JSON.stringify({ type: 'list-reminders' }));
     return true;
   }
+  if (/^\/advent\s*$/i.test(raw)) { location.href = 'advent.html'; return true; }
   if (/^\/daily\s*$/i.test(raw)) {
     location.href = document.getElementById('daily-link').href; // today's Valk Daily, with this room for sharing
     return true;
@@ -7180,6 +7181,7 @@ const FUN_ITEMS = [
   ['🧱', 'Block Drop', 'A falling-blocks puzzle: fit the pieces together and clear rows. Touch buttons and swipes on phones, a ghost piece shows where it lands. (Games → Puzzles)'],
   ['🏙️', 'Skyline Stack', 'A new one-tap game: drop each sliding block on the tower — the overhang gets sliced off. How high can you build? (Games → More)'],
   ['📅', 'Valk Daily', '/daily', true],
+  ['🎄', 'Advent calendar', '/advent', true],
   ['🧊', 'Icebreaker', '/icebreaker', true],
   ['🤔', 'Would you rather', '/wyr', true],
   ['🎡', 'Spin a wheel', '/wheel pizza, tacos, sushi', false],
@@ -7203,6 +7205,7 @@ function buildFunPicker() {
     b.addEventListener('click', () => {
       closeFunPicker();
       if (cmd === '/daily') { location.href = document.getElementById('daily-link').href; return; }
+      if (cmd === '/advent') { location.href = 'advent.html'; return; }
       if (now) {
         if (roomHostsOnlyLocked()) { showAppToast('Only hosts can post in this room'); return; }
         wsSendOrWarnDisconnected({ type: 'message', text: cmd });
@@ -9382,11 +9385,11 @@ const GAME_GROUPS = [
   ['🎲 Board games — play together', ['dots', 'bingo', 'snakes', 'reversi', 'battleship', 'checkers', 'mancala', 'tictactoe', 'chess']],
   ['🎉 Party games', ['wordhunt', 'pictionary', 'trivia', 'hangman', 'wordguess', 'typerace', 'quickdraw']],
   ['⚔️ Action', ['blockbattle', 'reload', 'firefight', 'stickfighter', 'fighterplane', 'webswing', 'geometrywave', 'seincejump']],
-  ['🧩 Puzzles', ['daily', 'blockdrop', 'minesweeper', 'sudoku', 'memory', 'echo', 'g2048']],
+  ['🧩 Puzzles', ['daily', 'advent', 'blockdrop', 'minesweeper', 'sudoku', 'memory', 'echo', 'g2048']],
   ['🕹️ More', ['stack', 'bricks', 'snake', 'buildcraft', 'hello']],
 ];
 const NEW_GAMES_UNTIL = Date.parse('2026-12-15T00:00:00Z');
-const NEW_GAMES = ['dots', 'bingo', 'snakes', 'reversi', 'battleship', 'daily', 'stack', 'checkers', 'blockdrop', 'mancala', 'bricks', 'wordhunt'];
+const NEW_GAMES = ['advent', 'dots', 'bingo', 'snakes', 'reversi', 'battleship', 'daily', 'stack', 'checkers', 'blockdrop', 'mancala', 'bricks', 'wordhunt'];
 (function groupGameTiles() {
   const grid = document.querySelector('.games-grid');
   if (!grid) return;
@@ -10238,6 +10241,7 @@ function flushOutbox(code) {
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
 const WHATS_NEW_VERSION = '2026-11-30';
 const WHATS_NEW = [
+  ['🎄', 'Advent calendar', 'A new door every day until Christmas — jokes, facts and things to try. Type /advent or find it in the games menu.'],
   ['🎅', 'Secret Santa', 'Everyone types /santa join, the host types /santa draw, and each person privately finds out who they’re giving a gift to. /santa shows yours again.'],
   ['❄️', 'Winter is here', 'Turn on ❄️ Let it snow or the Winter night background (☰ menu → My settings), and try /christmas or /newyear for a countdown.'],
   ['📅', 'Valk Daily', 'Three quick puzzles a day — the same for everyone. Keep your streak going and share your score in chat! (Games → Puzzles)'],
@@ -11085,6 +11089,7 @@ const SLASH_COMMANDS = [
   ['/pat', '', 'Pat the room pet'],
   ['/petname', 'Sparkle', 'Rename the room pet (host)'],
   ['/daily', '', 'Open today’s Valk Daily puzzles'],
+  ['/advent', '', 'Open today’s Advent calendar door'],
   ['/rate', 'pineapple pizza', 'Valk rates anything out of 10'],
   ['/compliment', '@friend', 'Send someone a nice compliment'],
   ['/skip', '', 'Give up on the current quiz (shows the answer)'],

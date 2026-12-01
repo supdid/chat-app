@@ -1450,6 +1450,42 @@ function dailyPuzzles(date) {
   ];
 }
 function dailyToday() { return process.env.DAILY_TODAY || new Date().toISOString().slice(0, 10); } // env: tests only
+// 🎄 Advent calendar: Dec 1–24, one door a day. Only doors whose day has come are sent, so
+// nobody can peek ahead from the browser.
+const ADVENT = [
+  ['🎁', 'Welcome to December!', 'Every day until Christmas a new door opens here. Come back tomorrow!'],
+  ['😂', 'Joke', 'What do snowmen eat for breakfast? Snowflakes! ❄️'],
+  ['🦌', 'Fun fact', 'Reindeer eyes change colour — golden in summer and blue in winter, to see better in the dark.'],
+  ['🎨', 'Try this', 'Open 🎨 Draw & Guess with friends and draw a snowman in 30 seconds.'],
+  ['😂', 'Joke', 'Why did the Christmas tree go to the barber? It needed a trim! ✂️'],
+  ['🌍', 'Fun fact', 'In Japan, lots of families eat fried chicken on Christmas Day.'],
+  ['❄️', 'Try this', 'Turn on ❄️ Let it snow in ☰ menu → My settings.'],
+  ['😂', 'Joke', 'What do you call an elf who sings? A wrapper! 🎤'],
+  ['🍪', 'Fun fact', 'The world’s biggest gingerbread house was big enough for people to walk inside.'],
+  ['🎡', 'Try this', 'Can’t decide what to play? Type /wheel chess, bingo, word hunt and let the wheel pick.'],
+  ['😂', 'Joke', 'What’s every elf’s favourite kind of music? Wrap music! 🎶'],
+  ['⭐', 'Fun fact', 'Snowflakes almost always have six sides, because of how water freezes.'],
+  ['🐣', 'Try this', 'Does your room have a pet yet? Type /adopt and help it hatch.'],
+  ['😂', 'Joke', 'Why was the snowman looking through the carrots? He was picking his nose! 🥕'],
+  ['🎄', 'Fun fact', 'Christmas trees take about 7–10 years to grow before they’re ready.'],
+  ['🎅', 'Try this', 'Start a Secret Santa: everyone types /santa join, then the host types /santa draw.'],
+  ['😂', 'Joke', 'What do you get if you cross a snowman and a vampire? Frostbite! 🧛'],
+  ['🐧', 'Fun fact', 'Penguins live in the south — there are no penguins at the North Pole!'],
+  ['🔠', 'Try this', 'Play 🔠 Word Hunt and try to find a word 6 letters long.'],
+  ['😂', 'Joke', 'How does a snowman get to work? By icicle! 🚲'],
+  ['🌌', 'Fun fact', 'December 21st is the shortest day of the year in the northern half of the world.'],
+  ['📅', 'Try this', 'Do today’s 📅 Valk Daily and see who in your room is fastest.'],
+  ['😂', 'Joke', 'What did one Christmas light say to the other? “You light up my life!” 💡'],
+  ['🌟', 'Merry Christmas Eve!', 'Thanks for chatting on Valk this year. Have a wonderful holiday! 🎄✨'],
+];
+app.get('/api/advent', (req, res) => {
+  const today = dailyToday();
+  const [y, mo, d] = today.split('-').map(Number);
+  const open = mo === 12 ? Math.min(24, d) : 0;
+  res.set('Cache-Control', 'no-store');
+  res.json({ year: y, month: mo, today: mo === 12 ? d : null, open, doors: ADVENT.slice(0, open).map(([emoji, title, text], i) => ({ day: i + 1, emoji, title, text })) });
+});
+
 app.get('/api/daily', (req, res) => {
   const date = dailyToday();
   const dayStart = Date.parse(`${date}T00:00:00Z`);

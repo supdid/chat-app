@@ -10149,3 +10149,22 @@ describe('Secret Santa (2026-12-01)', () => {
     host.close(); b.close(); c.close();
   });
 });
+
+describe('Advent calendar (2026-12-01)', () => {
+  test('only doors up to today are sent; none outside December', async () => {
+    let s = await startTestServer({ DAILY_TODAY: '2026-12-05' }, 3259);
+    try {
+      const r = await (await fetch('http://localhost:3259/api/advent')).json();
+      assert.equal(r.open, 5);
+      assert.deepEqual(r.doors.map((d) => d.day), [1, 2, 3, 4, 5]);
+      assert.ok(r.doors.every((d) => d.emoji && d.title && d.text));
+    } finally { await s.stop(); }
+    s = await startTestServer({ DAILY_TODAY: '2027-01-03' }, 3259);
+    try {
+      const r = await (await fetch('http://localhost:3259/api/advent')).json();
+      assert.equal(r.open, 0); assert.equal(r.doors.length, 0);
+    } finally { await s.stop(); }
+    s = await startTestServer({ DAILY_TODAY: '2026-12-30' }, 3259);
+    try { assert.equal((await (await fetch('http://localhost:3259/api/advent')).json()).doors.length, 24); } finally { await s.stop(); }
+  });
+});
