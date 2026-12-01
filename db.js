@@ -1930,6 +1930,7 @@ function pickWhoSaidMessage(code) {
 }
 
 // ---- 🎅 Secret Santa ----
+try { db.prepare('ALTER TABLE santa_entries ADD COLUMN wish TEXT').run(); } catch (err) { /* already there */ }
 function getSanta(code) { return db.prepare('SELECT * FROM santa_entries WHERE room_code = ? ORDER BY joined_at').all(code); }
 function joinSanta(code, key, name) {
   db.prepare('INSERT INTO santa_entries (room_code, who_key, name, receiver_key, joined_at) VALUES (?, ?, ?, NULL, ?) ON CONFLICT(room_code, who_key) DO UPDATE SET name = excluded.name').run(code, key, name, Date.now());
@@ -1939,6 +1940,7 @@ function setSantaPairs(code, pairs) {
   const st = db.prepare('UPDATE santa_entries SET receiver_key = ? WHERE room_code = ? AND who_key = ?');
   db.transaction(() => { for (const [giver, receiver] of pairs) st.run(receiver, code, giver); })();
 }
+function setSantaWish(code, key, wish) { return db.prepare('UPDATE santa_entries SET wish = ? WHERE room_code = ? AND who_key = ?').run(wish, code, key).changes > 0; }
 function resetSanta(code) { db.prepare('DELETE FROM santa_entries WHERE room_code = ?').run(code); }
 
 // ---- 🐣 Room pet ----
@@ -3371,6 +3373,7 @@ function getAccountByStreamKey(key) {
 module.exports = {
   getSanta,
   joinSanta,
+  setSantaWish,
   leaveSanta,
   setSantaPairs,
   resetSanta,

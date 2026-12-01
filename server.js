@@ -7918,7 +7918,8 @@ function santaTell(code, key, text) {
   for (const c of room.clients) if (c.readyState === c.OPEN && santaKey(c) === key) send(c, { type: 'system', text, at: Date.now(), private: true });
 }
 function santaCommand(text, code, ws) {
-  const m = text.match(/^\/(?:santa|secretsanta)\b\s*(\w*)\s*$/i);
+  const wishM = text.match(/^\/(?:santa|secretsanta)\s+wish\b\s*(.*)$/is);
+  const m = wishM ? [null, 'wish'] : text.match(/^\/(?:santa|secretsanta)\b\s*(\w*)\s*$/i);
   if (!m || !code || !ws) return null;
   const sub = (m[1] || '').toLowerCase();
   const key = santaKey(ws);
@@ -7931,6 +7932,13 @@ function santaCommand(text, code, ws) {
     db.joinSanta(code, key, ws.profile.name);
     const n = names();
     return { kind: 'roll', text: `🎅 joined Secret Santa! (${n.length} in: ${n.join(', ')}) — type /santa join to join too` };
+  }
+  if (sub === 'wish') {
+    if (!me) return { privateReply: '🎅 Join first with /santa join, then add your wish.' };
+    const wish = applyWordFilter(db.getRoom(code), String(wishM[1] || '').replace(/\s+/g, ' ').trim().slice(0, 140));
+    db.setSantaWish(code, key, wish || null);
+    if (drawn && wish) { const giver = list.find((e) => e.receiver_key === key); if (giver) santaTell(code, giver.who_key, `🎁 Your Secret Santa person ${ws.profile.name} added a wish: “${wish}”`); }
+    return { privateReply: wish ? `📝 Saved your wish: “${wish}” — your Secret Santa will see it.` : '📝 Cleared your wish.' };
   }
   if (sub === 'leave') {
     if (drawn) return { privateReply: '🎅 Names were already drawn — ask the host to /santa reset if someone needs to drop out.' };
@@ -7951,14 +7959,15 @@ function santaCommand(text, code, ws) {
     const pairs = order.map((g, i) => [g, order[(i + 1) % order.length]]);
     db.setSantaPairs(code, pairs);
     const byKey = new Map(list.map((e) => [e.who_key, e.name]));
-    setTimeout(() => { for (const [g, r] of pairs) santaTell(code, g, `🤫🎁 Secret Santa: you’re giving a gift to **${byKey.get(r)}**! Don’t tell anyone. (Type /santa any time to see it again.)`); }, 150);
+    const wishOf = new Map(list.map((e) => [e.who_key, e.wish]));
+    setTimeout(() => { for (const [g, r] of pairs) santaTell(code, g, `🤫🎁 Secret Santa: you’re giving a gift to **${byKey.get(r)}**!${wishOf.get(r) ? ` They wished for: “${wishOf.get(r)}”.` : ''} Don’t tell anyone. (Type /santa any time to see it again.)`); }, 150);
     return { kind: 'roll', text: `🎅 drew names for ${list.length} people! Everyone got a private message with who they’re giving to — type /santa to see yours 🤫` };
   }
   // plain /santa
   if (!me) return { privateReply: list.length ? `🎅 You’re not in this room’s Secret Santa${drawn ? ' (names are already drawn)' : ' — /santa join'}.` : '🎅 Start a Secret Santa: everyone types /santa join, then the host types /santa draw.' };
-  if (!me.receiver_key) return { privateReply: `🎅 You’re in! Waiting for the host to /santa draw (${list.length} in so far).` };
+  if (!me.receiver_key) return { privateReply: `🎅 You’re in! Waiting for the host to /santa draw (${list.length} in so far).${me.wish ? ` Your wish: “${me.wish}”.` : ' Tip: /santa wish a puppy plushie'}` };
   const to = list.find((e) => e.who_key === me.receiver_key);
-  return { privateReply: `🤫🎁 You’re giving a gift to **${to ? to.name : '(someone who left)'}**. Shh!` };
+  return { privateReply: `🤫🎁 You’re giving a gift to **${to ? to.name : '(someone who left)'}**.${to && to.wish ? ` Their wish: “${to.wish}”.` : ''} Shh!${me.wish ? '' : ' (Add your own wish with /santa wish …)'}` };
 }
 
 function resolveServerCommand(text, room = null, code = null, ws = null) {
@@ -7987,6 +7996,21 @@ function resolveServerCommand(text, room = null, code = null, ws = null) {
       const result = crypto.randomInt(options.length);
       return { kind: 'wheel', text: `🎡 spun the wheel: ${options.join(', ')} → **${options[result]}**`, meta: { options, result } };
     }
+  }
+  // ☃️ /snowball @name — a friendly snowball throw with a random outcome
+  const sb = text.match(/^\/snowball(?:\s+@?(.{1,30}))?\s*$/i);
+  if (sb) {
+    const who = sb[1] ? sb[1].trim() : 'the whole room';
+    const outcomes = [
+      `☃️ threw a snowball at ${who} — SPLAT! Direct hit! ❄️💥`,
+      `☃️ threw a snowball at ${who}… and missed completely 😅`,
+      `☃️ threw a snowball at ${who}, but it turned out to be a giant snowman ⛄`,
+      `☃️ threw a snowball at ${who} — they caught it and threw it back! 🔁`,
+      `☃️ threw a snowball at ${who} — it hit a tree and dumped snow on everyone 🌲❄️`,
+      `☃️ threw a snowball at ${who} — perfect hit, right on the hat! 🎩`,
+      `☃️ tried to throw a snowball at ${who} but it melted 💧`,
+    ];
+    return { kind: 'roll', text: outcomes[crypto.randomInt(outcomes.length)] };
   }
   // 🎄 /christmas and /newyear: how long until the next one (server clock, UTC-ish is fine for kids)
   const hol = text.match(/^\/(christmas|xmas|newyear|new\s*year)\s*$/i);

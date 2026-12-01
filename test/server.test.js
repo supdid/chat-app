@@ -10119,6 +10119,8 @@ describe('/christmas and /newyear (2026-12-01)', () => {
     assert.match((await waitFor(b, (m) => m.type === 'message' && m.kind === 'roll' && /Christmas/.test(m.text))).text, /until Christmas|Christmas Day/);
     send(a, { type: 'message', text: '/newyear' });
     assert.match((await waitFor(b, (m) => m.type === 'message' && m.kind === 'roll' && /New Year/.test(m.text))).text, /\d+ days? and \d+ hours? until New Year/);
+    send(a, { type: 'message', text: '/snowball @XmasB' });
+    assert.match((await waitFor(b, (m) => m.type === 'message' && m.kind === 'roll' && /snowball/.test(m.text))).text, /XmasB/);
     a.close(); b.close();
   });
 });
@@ -10138,11 +10140,16 @@ describe('Secret Santa (2026-12-01)', () => {
     await waitFor(host, (m) => m.type === 'message' && /3 in/.test(m.text));
     send(b, { type: 'message', text: '/santa draw' });
     assert.match((await waitFor(b, (m) => m.type === 'system' && m.private && /host/.test(m.text))).text, /Only the host/);
+    send(b, { type: 'message', text: '/santa wish   a  dragon plushie ' });
+    assert.match((await waitFor(b, (m) => m.type === 'system' && m.private && /Saved your wish/.test(m.text))).text, /“a dragon plushie”/);
     const got = [host, b, c].map((w) => waitFor(w, (m) => m.type === 'system' && m.private && /giving a gift to/.test(m.text)));
     send(host, { type: 'message', text: '/santa draw' });
     const told = (await Promise.all(got)).map((m) => m.text.match(/\*\*(.+?)\*\*/)[1]);
     assert.deepEqual([...told].sort(), ['Santa1', 'Santa2', 'Santa3']);
     told.forEach((r, i) => assert.notEqual(r, `Santa${i + 1}`));
+    const all = await Promise.all(got);
+    const giverOfB = all.findIndex((m) => m.text.includes('**Santa2**'));
+    assert.match(all[giverOfB].text, /wished for: “a dragon plushie”/);
     await sleep(6500);
     send(c, { type: 'message', text: '/santa' });
     assert.equal((await waitFor(c, (m) => m.type === 'system' && m.private && /Shh/.test(m.text))).text.match(/\*\*(.+?)\*\*/)[1], told[2]);
