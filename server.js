@@ -1450,6 +1450,15 @@ function dailyPuzzles(date) {
   ];
 }
 function dailyToday() { return process.env.DAILY_TODAY || new Date().toISOString().slice(0, 10); } // env: tests only
+// 🎁 What can be inside a /gift (emoji, thing)
+const GIFT_ITEMS = [
+  ['🧸', 'a cuddly teddy bear'], ['🐧', 'a fluffy penguin plushie'], ['🚀', 'a toy rocket'], ['🎮', 'a brand-new game'],
+  ['🍪', 'a box of warm cookies'], ['🧦', 'cosy striped socks'], ['🦖', 'a dinosaur that roars'], ['🎨', 'a giant set of paints'],
+  ['⚽', 'a shiny football'], ['🛹', 'a skateboard'], ['🍫', 'a mountain of chocolate'], ['🎧', 'cool headphones'],
+  ['🦄', 'a sparkly unicorn'], ['🪁', 'a rainbow kite'], ['📚', 'a stack of comic books'], ['🧩', 'a 1000-piece puzzle'],
+  ['🐶', 'a puppy plushie that wags'], ['🪀', 'a glow-in-the-dark yo-yo'], ['🧁', 'a cupcake with sprinkles'], ['💎', 'a (pretend) giant diamond'],
+  ['🪨', 'a… rock. A very nice rock.'], ['🧦', 'one sock. Just one.'],
+];
 // 🎄 Advent calendar: Dec 1–24, one door a day. Only doors whose day has come are sent, so
 // nobody can peek ahead from the browser.
 const ADVENT = [
@@ -8017,6 +8026,13 @@ function resolveServerCommand(text, room = null, code = null, ws = null) {
     }
     return { kind: 'roll', text: lines.join('\n') };
   }
+  // 🎁 /gift @name — a wrapped present only they can open (or /gift alone: first to tap gets it).
+  // What's inside is picked now but kept server-side (message secret) until it's unwrapped.
+  const gift = text.match(/^\/gift(?:\s+@?(.{1,30}?))?\s*$/i);
+  if (gift) {
+    const to = gift[1] ? gift[1].trim() : null;
+    return { kind: 'gift', text: to ? `🎁 sent a present to ${to}!` : '🎁 left a present — first to tap it gets it!', meta: { to, opened: false }, secret: String(crypto.randomInt(GIFT_ITEMS.length)) };
+  }
   // ☃️ /snowball @name — a friendly snowball throw with a random outcome
   const sb = text.match(/^\/snowball(?:\s+@?(.{1,30}))?\s*$/i);
   if (sb) {
@@ -13050,6 +13066,30 @@ wss.on('connection', (ws, req) => {
       return;
     }
 
+    if (msg.type === 'gift-open' && ws.room) {
+      if (isWsMsgRateLimited(ws)) return;
+      const messageId = String(msg.messageId || '');
+      const target = db.getMessage(messageId);
+      if (!target || target.room_code !== ws.room || target.kind !== 'gift' || target.deleted) return;
+      let meta;
+      try { meta = JSON.parse(target.meta); } catch { return; }
+      if (!meta || meta.opened) return;
+      const me = String(ws.profile.name || '');
+      if (meta.to ? meta.to.toLowerCase() !== me.toLowerCase() : ownsMessage(target, ws)) {
+        send(ws, { type: 'error', message: meta.to ? `That present is for ${meta.to}! 🎁` : 'You can’t open your own present 😄' });
+        return;
+      }
+      const i = Number(db.getMessageSecret(messageId));
+      const item = GIFT_ITEMS[Number.isInteger(i) ? i : 0] || GIFT_ITEMS[0];
+      meta.opened = true; meta.openedBy = me; meta.emoji = item[0]; meta.item = item[1];
+      db.setMessageMeta(messageId, meta);
+      const liveRoom = rooms.get(ws.room);
+      const entry = liveRoom && liveRoom.history.find((m) => m.id === messageId);
+      if (entry) entry.meta = meta;
+      broadcastRoom(ws.room, { type: 'gift-updated', messageId, meta });
+      return;
+    }
+
     if (msg.type === 'story-add' && ws.room) {
       if (isWsMsgRateLimited(ws)) return;
       const messageId = String(msg.messageId || '');
@@ -13436,6 +13476,7 @@ wss.on('connection', (ws, req) => {
       if (kind === 'checklist' && meta) meta.items.forEach((it) => { it.t = applyWordFilter(slowRoom, it.t); });
       if (kind === 'ttal' && meta) meta.statements = meta.statements.map((t) => applyWordFilter(slowRoom, t));
       if (kind === 'wheel' && meta) meta.options = meta.options.map((t) => applyWordFilter(slowRoom, t)); // the text line was filtered above
+      if (kind === 'gift' && meta && meta.to) meta.to = applyWordFilter(slowRoom, meta.to);
       if (kind === 'myquiz' && meta) { meta.question = applyWordFilter(slowRoom, meta.question); meta.options = meta.options.map((t) => applyWordFilter(slowRoom, t)); }
       if (kind === 'story' && meta) { meta.lines[0].by = ws.profile.name; meta.lines[0].t = applyWordFilter(slowRoom, meta.lines[0].t); }
 
@@ -13498,7 +13539,7 @@ wss.on('connection', (ws, req) => {
       // supported poll feature and this generic free-text path has no shape validation, so
       // allowing it here would let a user corrupt their own poll the same way the message
       // handler above now guards against on creation.
-      if (!target || target.room_code !== ws.room || !ownsMessage(target, ws) || target.deleted || target.media_type === 'poll' || target.kind === 'roll' || target.kind === 'countdown' || target.kind === 'checklist' || target.kind === 'icebreaker' || target.kind === 'story' || target.kind === 'watch' || target.kind === 'ttal' || target.kind === 'myquiz' || target.kind === 'wheel') return;
+      if (!target || target.room_code !== ws.room || !ownsMessage(target, ws) || target.deleted || target.media_type === 'poll' || target.kind === 'roll' || target.kind === 'countdown' || target.kind === 'checklist' || target.kind === 'icebreaker' || target.kind === 'story' || target.kind === 'watch' || target.kind === 'ttal' || target.kind === 'myquiz' || target.kind === 'wheel' || target.kind === 'gift') return;
       db.updateMessageText(messageId, text);
       const entry = room && room.history.find((m) => m.id === messageId);
       if (entry) { entry.text = text; entry.edited = true; }

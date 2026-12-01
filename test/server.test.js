@@ -10195,3 +10195,28 @@ describe('/wrapped (2026-12-01)', () => {
     a.close(); b.close();
   });
 });
+
+describe('/gift (2026-12-01)', () => {
+  test('only the named person can unwrap; contents stay hidden until then; open gifts go to anyone but the sender', async () => {
+    const { ws: a, code } = await joinRoom('GiftA');
+    const b = await joinExistingRoom('GiftB', code);
+    const c = await joinExistingRoom('GiftC', code);
+    send(a, { type: 'message', text: '/gift @giftb' });
+    const g = await waitFor(c, (m) => m.type === 'message' && m.kind === 'gift');
+    assert.deepEqual(g.meta, { to: 'giftb', opened: false });
+    send(c, { type: 'gift-open', messageId: g.id });
+    assert.match((await waitFor(c, (m) => m.type === 'error')).message, /for giftb/);
+    send(b, { type: 'gift-open', messageId: g.id });
+    const opened = await waitFor(c, (m) => m.type === 'gift-updated' && m.messageId === g.id);
+    assert.equal(opened.meta.opened, true);
+    assert.equal(opened.meta.openedBy, 'GiftB');
+    assert.ok(opened.meta.emoji && opened.meta.item);
+    send(a, { type: 'message', text: '/gift' });
+    const open = await waitFor(b, (m) => m.type === 'message' && m.kind === 'gift' && m.meta.to === null);
+    send(a, { type: 'gift-open', messageId: open.id });
+    assert.match((await waitFor(a, (m) => m.type === 'error')).message, /own present/);
+    send(c, { type: 'gift-open', messageId: open.id });
+    assert.equal((await waitFor(b, (m) => m.type === 'gift-updated' && m.messageId === open.id)).meta.openedBy, 'GiftC');
+    a.close(); b.close(); c.close();
+  });
+});

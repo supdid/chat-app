@@ -1099,6 +1099,11 @@ function handleServerMessage(data) {
       rerenderPollCard(data.messageId);
       break;
 
+    case 'gift-updated': {
+      const holder = document.querySelector(`#msg-${CSS.escape(data.messageId)} .gift-card`);
+      if (holder) renderGift(holder.parentNode, data.messageId, data.meta, holder.dataset.own === '1', false, true);
+      break;
+    }
     case 'ttal-updated': {
       const holder = document.querySelector(`#msg-${CSS.escape(data.messageId)} .ttal`);
       if (holder) renderTtal(holder.parentNode, data.messageId, data.meta, holder.dataset.own === '1');
@@ -2497,6 +2502,11 @@ function renderMessage(data, opts = {}) {
       tag.className = 'icebreaker-tag';
       tag.textContent = '🧊 Icebreaker';
       text.prepend(tag);
+    }
+    if (data.kind === 'gift' && data.meta) {
+      text.textContent = '';
+      bubble.classList.add('gift-bubble');
+      renderGift(text, data.id, data.meta, isOwn, opts.history);
     }
     if (data.kind === 'ttal' && data.meta && Array.isArray(data.meta.statements)) {
       text.textContent = '';
@@ -7185,6 +7195,7 @@ const FUN_ITEMS = [
   ['📅', 'Valk Daily', '/daily', true],
   ['🎄', 'Advent calendar', '/advent', true],
   ['☃️', 'Snowball!', '/snowball', true],
+  ['🎁', 'Leave a present', '/gift', true],
   ['🎁', 'Room Wrapped', '/wrapped', true],
   ['🧊', 'Icebreaker', '/icebreaker', true],
   ['🤔', 'Would you rather', '/wyr', true],
@@ -9251,6 +9262,7 @@ function notificationPreview(data) {
   if (data.kind === 'me') return `* ${data.name} ${data.text}`;
   if (data.kind === 'myquiz') return `❓ Quiz: ${data.text}`;
   if (data.kind === 'wheel') return String(data.text).replace(/\*\*/g, '');
+  if (data.kind === 'gift') return data.text;
   return data.text || (data.mediaType ? `sent a${data.mediaType === 'image' ? 'n' : ''} ${data.mediaType}` : '');
 }
 
@@ -9423,6 +9435,42 @@ const NEW_GAMES = ['giftcatch', 'advent', 'dots', 'bingo', 'snakes', 'reversi', 
     }
   }
 })();
+
+// --- 🎁 /gift: a wrapped present; only the person it's for can tap to unwrap it ---
+function renderGift(holder, id, meta, isOwn, fromHistory, justOpened) {
+  holder.textContent = '';
+  const card = document.createElement('div');
+  card.className = 'gift-card';
+  card.dataset.own = isOwn ? '1' : '0';
+  const me = myProfile ? String(myProfile.name || '') : '';
+  if (meta.opened) {
+    card.classList.add('opened');
+    const big = document.createElement('div'); big.className = 'gift-big'; big.textContent = meta.emoji || '🎁';
+    const line = document.createElement('div'); line.className = 'gift-line';
+    line.textContent = `${meta.openedBy} unwrapped ${meta.item}!`;
+    card.append(big, line);
+    if (justOpened && !fromHistory) {
+      card.classList.add('pop');
+      if (meta.openedBy === me && typeof playScreenEffect === 'function') playScreenEffect('confetti');
+    }
+  } else {
+    const canOpen = meta.to ? meta.to.toLowerCase() === me.toLowerCase() : !isOwn;
+    const box = document.createElement('button');
+    box.type = 'button';
+    box.className = 'gift-box';
+    box.textContent = '🎁';
+    box.disabled = !canOpen;
+    box.setAttribute('aria-label', canOpen ? 'Unwrap the present' : 'Wrapped present');
+    const line = document.createElement('div'); line.className = 'gift-line';
+    line.textContent = canOpen ? 'Tap to unwrap!' : meta.to ? `For ${meta.to} — waiting to be opened` : 'Waiting for someone to open it';
+    box.addEventListener('click', () => {
+      box.classList.add('shake');
+      wsSendOrWarnDisconnected({ type: 'gift-open', messageId: id });
+    });
+    card.append(box, line);
+  }
+  holder.appendChild(card);
+}
 
 // --- 🎡 /wheel: a spinning wheel that lands where the server decided ---
 const WHEEL_COLORS = ['#ff6b6b', '#ffd166', '#06d6a0', '#118ab2', '#c77dff', '#ff9f1c', '#2ec4b6', '#e76f51', '#8ac926', '#ff70a6', '#4cc9f0', '#f4a261'];
@@ -10245,6 +10293,7 @@ function flushOutbox(code) {
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
 const WHATS_NEW_VERSION = '2026-11-30';
 const WHATS_NEW = [
+  ['🎀', 'Send a present', '/gift @friend wraps up a surprise only they can open — tap to unwrap! (/gift alone: first to tap gets it.)'],
   ['🎁', 'Gift Catch', 'A new holiday arcade game: slide the sled to catch presents, grab golden stars, dodge the coal. Games menu → More.'],
   ['🎁', 'Room Wrapped', 'Type /wrapped to see this room’s year: messages, top chatters, favourite reactions and the busiest day.'],
   ['🎄', 'Advent calendar', 'A new door every day until Christmas — jokes, facts and things to try. Type /advent or find it in the games menu.'],
@@ -11088,6 +11137,7 @@ const SLASH_COMMANDS = [
   ['/santa', 'wish a puppy plushie', 'Tell your Secret Santa what you’d like'],
   ['/santa', 'draw', 'Draw Secret Santa names (host)'],
   ['/snowball', '@friend', 'Throw a snowball!'],
+  ['/gift', '@friend', 'Send a present only they can unwrap'],
   ['/wrapped', '', 'This room’s year in review'],
   ['/santa', '', 'See who you’re giving to (only you)'],
   ['/newyear', '', 'How long until New Year'],
