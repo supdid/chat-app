@@ -10399,3 +10399,22 @@ describe('Snowball Duel (2026-12-01)', () => {
     } finally { await s.stop(); }
   });
 });
+
+describe('/letitsnow (2026-12-01)', () => {
+  test('host toggles snow for the room; it is remembered for people joining; others cannot', async () => {
+    const { ws: host, code } = await joinRoom('SnowHost');
+    const guest = await joinExistingRoom('SnowGuest', code);
+    send(guest, { type: 'message', text: '/letitsnow' });
+    assert.match((await waitFor(guest, (m) => m.type === 'system' && m.private)).text, /Only the host/);
+    send(host, { type: 'message', text: '/letitsnow' });
+    assert.equal((await waitFor(guest, (m) => m.type === 'room-snow')).on, true);
+    const lateWs = await connectWs();
+    send(lateWs, { type: 'join-server', username: 'SnowLate' });
+    await waitFor(lateWs, (m) => m.type === 'joined-server');
+    send(lateWs, { type: 'join-room', code });
+    assert.equal((await waitFor(lateWs, (m) => m.type === 'joined-room')).snow, true);
+    send(host, { type: 'message', text: '/snow off' });
+    assert.equal((await waitFor(guest, (m) => m.type === 'room-snow')).on, false);
+    host.close(); guest.close(); lateWs.close();
+  });
+});

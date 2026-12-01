@@ -193,6 +193,7 @@ ensureColumn('rooms', 'filter_words', 'TEXT');
 ensureColumn('rooms', 'welcome_text', 'TEXT');
 // 1 = announcement-only: just the host and co-hosts can post.
 ensureColumn('rooms', 'hosts_only', 'INTEGER DEFAULT 0');
+ensureColumn('rooms', 'snow', 'INTEGER DEFAULT 0'); // ❄️ host's /letitsnow
 ensureColumn('rooms', 'accent', 'TEXT');
 ensureColumn('rooms', 'icon', 'TEXT');
 // 1 = the host chose to show this room in the public room list.
@@ -1977,6 +1978,8 @@ function getRoomWrapped(code, since, until) {
   return { total, people, chatters, media, busiest, emojis };
 }
 
+function setRoomSnow(code, on) { db.prepare('UPDATE rooms SET snow = ? WHERE code = ?').run(on ? 1 : 0, code); }
+
 // ---- 💌 Time capsules ----
 function addCapsule(messageId, code, opensAt) { db.prepare('INSERT OR REPLACE INTO capsules (message_id, room_code, opens_at) VALUES (?, ?, ?)').run(messageId, code, opensAt); }
 function takeDueCapsules(now) {
@@ -3429,6 +3432,7 @@ function getAccountByStreamKey(key) {
 }
 
 module.exports = {
+  setRoomSnow,
   addCapsule,
   takeDueCapsules,
   getMyWrapped,

@@ -8217,6 +8217,17 @@ function resolveServerCommand(text, room = null, code = null, ws = null) {
     const to = gift[1] ? gift[1].trim() : null;
     return { kind: 'gift', text: to ? `🎁 sent a present to ${to}!` : '🎁 left a present — first to tap it gets it!', meta: { to, opened: false }, secret: String(crypto.randomInt(GIFT_ITEMS.length)) };
   }
+  // ❄️ /letitsnow — the host makes it snow for everyone in the room (again to stop)
+  if (/^\/(letitsnow|snow\s+(on|off))\s*$/i.test(text) && code && ws) {
+    const dbRoom = db.getRoom(code);
+    if (!dbRoom) return null;
+    if (!isRoomMod(dbRoom, ws)) return { privateReply: '❄️ Only the host can make it snow for the whole room — turn on your own snow in ☰ menu → My settings.' };
+    const m2 = text.match(/\s(on|off)\s*$/i);
+    const on = m2 ? m2[1].toLowerCase() === 'on' : !dbRoom.snow;
+    db.setRoomSnow(code, on);
+    setTimeout(() => broadcastRoom(code, { type: 'room-snow', on }), 50);
+    return { kind: 'roll', text: on ? '❄️ made it snow in the room! (/letitsnow again to stop)' : '☀️ stopped the snow in the room' };
+  }
   // ☃️ /snowball @name — a friendly snowball throw with a random outcome
   const sb = text.match(/^\/snowball(?:\s+@?(.{1,30}))?\s*$/i);
   if (sb) {
@@ -12232,6 +12243,7 @@ wss.on('connection', (ws, req) => {
         type: 'joined-room',
         code,
         pet: petSummary(db.getRoomPet(code)),
+        snow: !!(dbRoom && dbRoom.snow),
         messages: attachReplyCounts(markOwnForViewer(attachPollVotes(room.history, ws.profile.name), ws)),
         users: roomUsers(code),
         name: dbRoom ? dbRoom.name : null,

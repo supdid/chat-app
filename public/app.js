@@ -1142,6 +1142,7 @@ function handleServerMessage(data) {
 
     case 'joined-room':
       renderPetChip(data.pet || null);
+      roomSnowOn = !!data.snow; refreshSnow();
       if (pendingPrefill) {
         // after the saved-draft restore for this room has run, and only into an empty box
         const text = pendingPrefill;
@@ -1365,6 +1366,7 @@ function handleServerMessage(data) {
 
     case 'left-room':
       closeWatch();
+      roomSnowOn = false; refreshSnow();
       currentRoomCode = null;
       isHost = false;
       messagesEl.innerHTML = '';
@@ -1423,6 +1425,9 @@ function handleServerMessage(data) {
       }
       break;
 
+    case 'room-snow':
+      roomSnowOn = !!data.on; refreshSnow();
+      break;
     case 'pet-updated':
       renderPetChip(data.pet || null);
       break;
@@ -9375,6 +9380,9 @@ window.__holidayGreeting = holidayGreeting;
 
 // --- ❄️ Let it snow: a light, click-through snowfall layer (off with Less motion) ---
 let snowLayer = null;
+let roomSnowOn = false; // the host's /letitsnow for the current room
+function personalSnowOn() { try { return localStorage.getItem('valk-snow') === '1'; } catch (err) { return false; } }
+function refreshSnow() { setSnow(roomSnowOn || personalSnowOn()); }
 function setSnow(on) {
   const reduce = document.body.classList.contains('less-motion') || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   if (on && !reduce && !snowLayer) {
@@ -9401,7 +9409,7 @@ function setSnow(on) {
   setSnow(on);
   if (!box) return;
   box.checked = on;
-  box.addEventListener('change', () => { setSnow(box.checked); try { localStorage.setItem('valk-snow', box.checked ? '1' : '0'); } catch (err) { /* ignore */ } });
+  box.addEventListener('change', () => { try { localStorage.setItem('valk-snow', box.checked ? '1' : '0'); } catch (err) { /* ignore */ } refreshSnow(); });
 })();
 
 // --- Display options: high contrast, easy-reading font, less motion (saved per device) ---
@@ -9420,7 +9428,7 @@ for (const [inputId, cls, key] of DISPLAY_OPTIONS) {
   input.addEventListener('change', () => {
     document.body.classList.toggle(cls, input.checked);
     try { localStorage.setItem(key, input.checked ? '1' : '0'); } catch (err) { /* ignore */ }
-    if (cls === 'less-motion') { let snowOn = false; try { snowOn = localStorage.getItem('valk-snow') === '1'; } catch (err) { /* ignore */ } setSnow(snowOn); }
+    if (cls === 'less-motion') refreshSnow();
   });
 }
 
@@ -11296,6 +11304,7 @@ const SLASH_COMMANDS = [
   ['/santa', 'wish a puppy plushie', 'Tell your Secret Santa what you’d like'],
   ['/santa', 'draw', 'Draw Secret Santa names (host)'],
   ['/snowball', '@friend', 'Throw a snowball!'],
+  ['/letitsnow', '', 'Make it snow for the whole room (host)'],
   ['/fireworks', 'Happy New Year!', 'Fireworks on everyone’s screen'],
   ['/xmasquiz', '', 'A Christmas quiz question for the room'],
   ['/gift', '@friend', 'Send a present only they can unwrap'],
