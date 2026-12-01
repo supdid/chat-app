@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Brick Blaster</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="bricks.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0a0a1a">
+</head>
+<body>
+  <a id="back-link" href="index.html">&larr; Back to chat</a>
+  <div id="hud"><span id="score">0</span><span id="level">Level 1</span><span id="lives">❤️❤️❤️</span></div>
+  <canvas id="game" aria-label="Brick Blaster game"></canvas>
+  <div id="overlay" class="overlay">
+    <h1>🧱 Brick Blaster</h1>
+    <p id="overlay-text">Move the paddle (drag, mouse or ⬅️➡️) and bounce the ball to smash every brick.<br>Catch the falling power-ups!</p>
+    <button id="play-btn" class="primary" type="button">Play</button>
+    <div class="panel">
+      <h2>🏆 Top scores in this room</h2>
+      <ol id="leaderboard" class="list"><li class="muted">Loading…</li></ol>
+    </div>
+  </div>
+  <script src="error-report.js"></script>
+  <script src="bricks.js"></script>
+  <script src="update-prompt.js"></script>
+</body>
+</html>
