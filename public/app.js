@@ -7173,46 +7173,64 @@ chatScreen.addEventListener('drop', async (e) => {
 const funBtn = document.getElementById('fun-btn');
 const funPicker = document.getElementById('fun-picker');
 // [emoji, label, command, send right away?]
-const FUN_ITEMS = [
-  ['📊', 'Poll', '/poll Question? option 1, option 2', false],
-  ['☑️', 'Checklist', '/todo List name: item 1, item 2', false],
-  ['📖', 'Story', '/story Once upon a time, ', false],
-  ['🤥', '2 truths & a lie', '/2truths true thing | *the lie | another true thing', false],
-  ['❓', 'Make a quiz', '/quiz Your question? | wrong answer | *right answer | wrong answer', false],
-  ['📺', 'Watch together', '/watch ', false],
-  ['⏳', 'Countdown', '/countdown 5m ', false],
-  ['🎯', 'Number game', '/numbergame', true],
-  ['🔤', 'Word scramble', '/scramble', true],
-  ['➗', 'Math race', '/mathrace', true],
-  ['🧩', 'Emoji quiz', '/emojiquiz', true],
-  ['🏳️', 'Flag quiz', '/flagquiz', true],
-  ['🏛️', 'Capitals quiz', '/capitals', true],
-  ['🗣️', 'Who said it?', '/whosaid', true],
-  ['🥠', 'Fortune cookie', '/fortune', true],
-  ['🐣', 'Room pet', '/pet', true],
-  ['🍎', 'Feed the pet', '/feed', true],
-  ['🔠', 'Word Hunt', 'Everyone gets the same letter grid for 2 minutes — drag through touching letters to make words. Words only you found score extra! (Games → Party games)'],
-  ['💥', 'Brick Blaster', 'Bounce the ball to smash every brick, catch power-ups (wide paddle, multi-ball, slow ball, extra life). Drag to move on phones. (Games → More)'],
-  ['🧱', 'Block Drop', 'A falling-blocks puzzle: fit the pieces together and clear rows. Touch buttons and swipes on phones, a ghost piece shows where it lands. (Games → Puzzles)'],
-  ['🏙️', 'Skyline Stack', 'A new one-tap game: drop each sliding block on the tower — the overhang gets sliced off. How high can you build? (Games → More)'],
-  ['📅', 'Valk Daily', '/daily', true],
-  ['🎄', 'Advent calendar', '/advent', true],
-  ['💌', 'Holiday card', '/card', true],
-  ['☃️', 'Snowball!', '/snowball', true],
-  ['🎆', 'Fireworks', '/fireworks', true],
-  ['🎄', 'Christmas quiz', '/xmasquiz', true],
-  ['🎁', 'Leave a present', '/gift', true],
-  ['🎁', 'Room Wrapped', '/wrapped', true],
-  ['🧊', 'Icebreaker', '/icebreaker', true],
-  ['🤔', 'Would you rather', '/wyr', true],
-  ['🎡', 'Spin a wheel', '/wheel pizza, tacos, sushi', false],
-  ['🎲', 'Roll a die', '/roll', true],
-  ['🪙', 'Flip a coin', '/flip', true],
-  ['🎮', 'Invite to a game', '/play ', false],
+// The 🎲 picker, in sections. [emoji, label, command, send right away?]. 'page:<link-id>' opens
+// that page (with this room's details, from the menu link). The Holiday section only shows in December.
+const FUN_SECTIONS = [
+  ['🎄 Holiday', () => new Date().getMonth() === 11, [
+    ['🎄', 'Advent calendar', 'page:advent-link', true],
+    ['💌', 'Holiday card', 'page:card-link', true],
+    ['🎁', 'Gift Catch', 'page:giftcatch-link', true],
+    ['🎄', 'Christmas quiz', '/xmasquiz', true],
+    ['🎁', 'Leave a present', '/gift', true],
+    ['☃️', 'Snowball!', '/snowball', true],
+    ['🎆', 'Fireworks', '/fireworks', true],
+    ['🎅', 'Secret Santa', '/santa join', true],
+  ]],
+  ['✏️ Make something', null, [
+    ['📊', 'Poll', '/poll Question? option 1, option 2', false],
+    ['☑️', 'Checklist', '/todo List name: item 1, item 2', false],
+    ['📖', 'Story', '/story Once upon a time, ', false],
+    ['🤥', '2 truths & a lie', '/2truths true thing | *the lie | another true thing', false],
+    ['❓', 'Make a quiz', '/quiz Your question? | wrong answer | *right answer | wrong answer', false],
+    ['📺', 'Watch together', '/watch ', false],
+    ['⏳', 'Countdown', '/countdown 5m ', false],
+    ['🎡', 'Spin a wheel', '/wheel pizza, tacos, sushi', false],
+    ['🎮', 'Invite to a game', '/play ', false],
+  ]],
+  ['🧠 Quizzes & quick games', null, [
+    ['📅', 'Valk Daily', 'page:daily-link', true],
+    ['🎯', 'Number game', '/numbergame', true],
+    ['🔤', 'Word scramble', '/scramble', true],
+    ['➗', 'Math race', '/mathrace', true],
+    ['🧩', 'Emoji quiz', '/emojiquiz', true],
+    ['🏳️', 'Flag quiz', '/flagquiz', true],
+    ['🏛️', 'Capitals quiz', '/capitals', true],
+    ['🗣️', 'Who said it?', '/whosaid', true],
+    ['🔠', 'Word Hunt', 'page:wordhunt-link', true],
+    ['💥', 'Brick Blaster', 'page:bricks-link', true],
+    ['🧱', 'Block Drop', 'page:blockdrop-link', true],
+    ['🏙️', 'Skyline Stack', 'page:stack-link', true],
+  ]],
+  ['🎲 Just for fun', null, [
+    ['🐣', 'Room pet', '/pet', true],
+    ['🍎', 'Feed the pet', '/feed', true],
+    ['🥠', 'Fortune cookie', '/fortune', true],
+    ['🧊', 'Icebreaker', '/icebreaker', true],
+    ['🤔', 'Would you rather', '/wyr', true],
+    ['📊', 'Room Wrapped', '/wrapped', true],
+    ['🎲', 'Roll a die', '/roll', true],
+    ['🪙', 'Flip a coin', '/flip', true],
+  ]],
 ];
 function buildFunPicker() {
   funPicker.textContent = '';
-  for (const [emoji, label, cmd, now] of FUN_ITEMS) {
+  for (const [heading, show, items] of FUN_SECTIONS) {
+  if (show && !show()) continue;
+  const h = document.createElement('div');
+  h.className = 'fun-heading';
+  h.textContent = heading;
+  funPicker.appendChild(h);
+  for (const [emoji, label, cmd, now] of items) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'fun-item';
@@ -7225,9 +7243,7 @@ function buildFunPicker() {
     b.append(e, l);
     b.addEventListener('click', () => {
       closeFunPicker();
-      if (cmd === '/daily') { location.href = document.getElementById('daily-link').href; return; }
-      if (cmd === '/advent') { location.href = 'advent.html'; return; }
-      if (cmd === '/card') { location.href = document.getElementById('card-link').href; return; }
+      if (cmd.startsWith('page:')) { const link = document.getElementById(cmd.slice(5)); if (link) location.href = link.href; return; }
       if (now) {
         if (roomHostsOnlyLocked()) { showAppToast('Only hosts can post in this room'); return; }
         wsSendOrWarnDisconnected({ type: 'message', text: cmd });
@@ -7242,6 +7258,7 @@ function buildFunPicker() {
       messageInput.dispatchEvent(new Event('input'));
     });
     funPicker.appendChild(b);
+  }
   }
 }
 function closeFunPicker() {

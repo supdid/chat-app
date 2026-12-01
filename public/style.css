@@ -3485,3 +3485,5 @@ body.holiday-hats .avatar::before {
 body.holiday-hats .avatar.small::after { top: -8px; right: -5px; width: 15px; height: 12px; }
 body.holiday-hats .avatar.small::before { top: -9px; right: -3px; width: 5px; height: 5px; }
 .fx-layer.fx-fireworks { width: 100vw; height: 100vh; }
+.fun-heading { grid-column: 1 / -1; font-size: 0.78rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.75; margin: 0.35rem 0 0.05rem; }
+.fun-heading:first-child { margin-top: 0; }
