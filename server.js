@@ -6044,6 +6044,73 @@ function leaveDab(ws) {
   ws.dabRoom = null;
 }
 
+// ---- 🅱️ Bingo: Valk calls numbers 1–75 every few seconds; everyone has their own card. The
+// first player to claim a complete row/column/diagonal (checked here against the called numbers)
+// wins. The free middle square counts as called. ----
+const BINGO_CALL_MS = Number(process.env.BINGO_CALL_MS) || 4500;
+const BINGO_FALSE_WAIT_MS = Number(process.env.BINGO_FALSE_WAIT_MS) || 10 * 1000;
+function bingoCard() {
+  // column c holds 5 different numbers from c*15+1 .. c*15+15; card[r][c], middle is free (0)
+  const cols = [];
+  for (let c = 0; c < 5; c++) {
+    const pool = Array.from({ length: 15 }, (_, i) => c * 15 + i + 1);
+    for (let i = pool.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    cols.push(pool.slice(0, 5));
+  }
+  const card = Array.from({ length: 5 }, (_, r) => Array.from({ length: 5 }, (_, c) => cols[c][r]));
+  card[2][2] = 0;
+  return card;
+}
+// Returns the winning line ([[r,c]...]) if this card has one with only called numbers, else null.
+function bingoLine(card, calledSet) {
+  const ok = (r, c) => card[r][c] === 0 || calledSet.has(card[r][c]);
+  const lines = [];
+  for (let i = 0; i < 5; i++) {
+    lines.push([0, 1, 2, 3, 4].map((c) => [i, c]));
+    lines.push([0, 1, 2, 3, 4].map((r) => [r, i]));
+  }
+  lines.push([0, 1, 2, 3, 4].map((i) => [i, i]));
+  lines.push([0, 1, 2, 3, 4].map((i) => [i, 4 - i]));
+  return lines.find((line) => line.every(([r, c]) => ok(r, c))) || null;
+}
+function broadcastBingo(code, data) {
+  const room = rooms.get(code);
+  if (!room || !room.bingo) return;
+  const payload = JSON.stringify(data);
+  for (const client of room.bingo.players.keys()) if (client.readyState === client.OPEN) client.send(payload);
+}
+function bingoPlayers(g) { return [...g.players.values()].map((p) => ({ id: p.id, name: p.name, wins: p.wins })); }
+function stopBingoCalling(g) { clearInterval(g.callTimer); g.callTimer = null; }
+function bingoCallNext(code) {
+  const room = rooms.get(code);
+  const g = room && room.bingo;
+  if (!g || g.phase !== 'playing') return;
+  if (!g.deck.length) {
+    stopBingoCalling(g);
+    g.phase = 'over';
+    g.winner = null;
+    broadcastBingo(code, { type: 'bingo-over', winner: null, players: bingoPlayers(g) });
+    return;
+  }
+  const n = g.deck.pop();
+  g.called.push(n);
+  broadcastBingo(code, { type: 'bingo-call', n, called: g.called });
+}
+function leaveBingo(ws) {
+  const code = ws.bingoRoom;
+  if (!code) return;
+  const room = rooms.get(code);
+  const g = room && room.bingo;
+  if (g) {
+    const me = g.players.get(ws);
+    g.players.delete(ws);
+    if (me) clearRoomActivity(code, me.name);
+    if (g.players.size === 0) { stopBingoCalling(g); delete room.bingo; }
+    else broadcastBingo(code, { type: 'bingo-players', players: bingoPlayers(g) });
+  }
+  ws.bingoRoom = null;
+}
+
 // ---- Type Race: everyone types the same passage; live progress, server-timed WPM. ----
 const TR_PASSAGES = [
   'The quick brown fox jumps over the lazy dog while the sleepy cat watches from a sunny window.',
@@ -8631,6 +8698,80 @@ wss.on('connection', (ws, req) => {
     }
 
     if (msg.type === 'dab-leave') { leaveDab(ws); return; }
+
+    if (msg.type === 'bingo-join') {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = String(msg.code || '').toUpperCase().trim();
+      const name = String(msg.name || 'Player').slice(0, 30).trim() || 'Player';
+      if (!code) return;
+      if (db.isBannedFromRoom(code, ws.accountId || null, name)) { send(ws, { type: 'bingo-join-error', message: "You've been banned from this room" }); return; }
+      if (ws.bingoRoom === code) return;
+      if (ws.bingoRoom) leaveBingo(ws);
+      const room = getOrCreateRoom(code);
+      if (!room.bingo) room.bingo = { players: new Map(), phase: 'lobby', deck: [], called: [], callTimer: null, winner: null };
+      const g = room.bingo;
+      if (g.players.size >= MAX_GAME_PLAYERS) { send(ws, { type: 'bingo-full' }); return; }
+      const me = { id: crypto.randomUUID(), name, wins: 0, card: bingoCard(), falseUntil: 0, accountId: ws.scoreAccountId || null };
+      ws.bingoRoom = code;
+      g.players.set(ws, me);
+      send(ws, { type: 'bingo-init', id: me.id, card: me.card, phase: g.phase, called: g.called, winner: g.winner, players: bingoPlayers(g) });
+      broadcastBingo(code, { type: 'bingo-players', players: bingoPlayers(g) });
+      setRoomActivity(code, name, 'bingo');
+      return;
+    }
+
+    if (msg.type === 'bingo-start' && ws.bingoRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = ws.bingoRoom;
+      const g = rooms.get(code) && rooms.get(code).bingo;
+      if (!g || g.phase === 'playing') return;
+      const deck = Array.from({ length: 75 }, (_, i) => i + 1);
+      for (let i = deck.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+      g.deck = deck;
+      g.called = [];
+      g.winner = null;
+      g.phase = 'playing';
+      for (const [client, p] of g.players) {
+        p.card = bingoCard();
+        p.falseUntil = 0;
+        send(client, { type: 'bingo-new-card', card: p.card });
+      }
+      broadcastBingo(code, { type: 'bingo-started', by: g.players.get(ws).name, callMs: BINGO_CALL_MS });
+      stopBingoCalling(g);
+      g.callTimer = setInterval(() => bingoCallNext(code), BINGO_CALL_MS);
+      setTimeout(() => bingoCallNext(code), 1200);
+      return;
+    }
+
+    if (msg.type === 'bingo-claim' && ws.bingoRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = ws.bingoRoom;
+      const g = rooms.get(code) && rooms.get(code).bingo;
+      const me = g && g.players.get(ws);
+      if (!g || !me || g.phase !== 'playing') return;
+      if (Date.now() < me.falseUntil) { send(ws, { type: 'bingo-wait', seconds: Math.ceil((me.falseUntil - Date.now()) / 1000) }); return; }
+      const line = bingoLine(me.card, new Set(g.called));
+      if (!line) {
+        me.falseUntil = Date.now() + BINGO_FALSE_WAIT_MS;
+        send(ws, { type: 'bingo-false', seconds: BINGO_FALSE_WAIT_MS / 1000 });
+        return;
+      }
+      stopBingoCalling(g);
+      g.phase = 'over';
+      me.wins += 1;
+      g.winner = { id: me.id, name: me.name, line, card: me.card };
+      db.addLeaderboardPoint(code, 'bingo', me.name, me.accountId);
+      broadcastBingo(code, { type: 'bingo-over', winner: g.winner, players: bingoPlayers(g) });
+      return;
+    }
+
+    if (msg.type === 'bingo-leaderboard' && ws.bingoRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      send(ws, { type: 'bingo-leaderboard-result', scores: db.getLeaderboard(ws.bingoRoom, 'bingo', 10) });
+      return;
+    }
+
+    if (msg.type === 'bingo-leave') { leaveBingo(ws); return; }
 
     if (msg.type === 'tr-join') {
       if (isWsMsgRateLimited(ws)) return;
@@ -11456,6 +11597,7 @@ wss.on('connection', (ws, req) => {
     if (ws.trRoom) leaveTr(ws);
     if (ws.qdRoom) leaveQd(ws);
     if (ws.dabRoom) leaveDab(ws);
+    if (ws.bingoRoom) leaveBingo(ws);
     if (ws.arcadeRoom && ws.arcadeName) clearRoomActivity(ws.arcadeRoom, ws.arcadeName);
     // Only end the stream if this closing socket is the one actually on file — see the identity
     // guard added to scorpture-go-live/scorpture-end-live above; without it, a stale tab that had
@@ -11560,7 +11702,7 @@ const INVITE_GAMES = {
   fighterplane: ['fighterplane.html', '🛩️ Fighter Plane'], geometrywave: ['geometrywave.html', '🔺 Geometry Wave'],
   stickfighter: ['stickfighter.html', '🥊 Stick Fighter'], whiteboard: ['whiteboard.html', '🖌️ Whiteboard'], hello: ['hello.html', '👋 Hello'],
   minesweeper: ['minesweeper.html', '💣 Minesweeper'], memory: ['memory.html', '🧠 Memory Match'],
-  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'],
+  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'],
 };
 const ROOM_ACCENTS = ['sunset', 'grape', 'candy', 'fire', 'ocean', 'gold', 'forest', 'mono'];
 const SCHEDULE_MAX_AHEAD_MS = 30 * 24 * 60 * 60 * 1000;
@@ -11714,6 +11856,7 @@ function isRoomFullyEmpty(room) {
   if (room.qd && room.qd.players && room.qd.players.size > 0) return false;
   if (room.tr && room.tr.players && room.tr.players.size > 0) return false;
   if (room.dab && room.dab.clients && room.dab.clients.size > 0) return false;
+  if (room.bingo && room.bingo.players && room.bingo.players.size > 0) return false;
   return true;
 }
 setInterval(() => {

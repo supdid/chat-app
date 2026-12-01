@@ -1,0 +1,40 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: radial-gradient(circle at 15% 0%, #4a1f5e 0%, #1a0f2e 55%) fixed; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #fff4fb; }
+.hidden { display: none !important; }
+#back-link { position: fixed; top: 0.75rem; left: 0.75rem; z-index: 30; background: rgba(20, 8, 30, 0.65); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 999px; padding: 0.45rem 0.9rem; font-size: 0.85rem; color: #fff4fb; text-decoration: none; }
+#app { max-width: 520px; margin: 0 auto; padding: 3.5rem 14px 2rem; display: flex; flex-direction: column; gap: 0.85rem; text-align: center; }
+h1 { margin: 0; font-size: 1.9rem; }
+.tagline { margin: 0; color: #d9b8d0; }
+.caller { display: flex; align-items: center; justify-content: center; gap: 1rem; }
+.ball { width: 92px; height: 92px; border-radius: 50%; display: grid; place-items: center; font-size: 2rem; font-weight: 900; color: #2a0f2e; background: radial-gradient(circle at 35% 30%, #fff, #ffd1ec 45%, #ff6fb5); box-shadow: 0 6px 22px rgba(255, 111, 181, 0.45); flex-shrink: 0; }
+.ball.idle { opacity: 0.5; }
+.ball.pop { animation: ballpop 0.5s ease-out; }
+@keyframes ballpop { 0% { transform: scale(0.4) rotate(-90deg); } 70% { transform: scale(1.12); } 100% { transform: scale(1); } }
+.recent-wrap { text-align: left; }
+.recent-label { color: #d9b8d0; font-size: 0.8rem; margin-bottom: 0.25rem; }
+.recent { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+.recent span { background: rgba(255, 255, 255, 0.1); border-radius: 999px; padding: 0.15rem 0.5rem; font-weight: 700; font-size: 0.9rem; }
+.status { font-weight: 700; min-height: 1.4em; }
+.card { width: min(100%, 52vh); margin: 0 auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; background: rgba(20, 8, 30, 0.85); border: 1px solid rgba(255,255,255,0.12); border-radius: 16px; padding: 10px; }
+.card .head { font-weight: 900; font-size: 1.4rem; color: #ff8cc6; padding: 0.15rem 0; }
+.card .cell { aspect-ratio: 1; border-radius: 10px; border: none; background: rgba(255, 255, 255, 0.08); color: #fff4fb; font-size: clamp(1rem, 5vw, 1.5rem); font-weight: 800; cursor: pointer; position: relative; touch-action: manipulation; }
+.card .cell.called { box-shadow: inset 0 0 0 2px rgba(255, 140, 198, 0.55); }
+.card .cell.marked { background: radial-gradient(circle, #ff4fa3 0 55%, rgba(255, 79, 163, 0.25) 56%); color: #fff; }
+.card .cell.free { background: radial-gradient(circle, #ffc145 0 55%, rgba(255, 193, 69, 0.25) 56%); color: #2a0f2e; font-size: 0.8rem; }
+.card .cell.win { outline: 3px solid #34e89e; outline-offset: -3px; }
+.card .cell.nope { animation: shake 0.35s; }
+@keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+.bingo-btn { padding: 1rem; font-size: 1.6rem; font-weight: 900; letter-spacing: 0.08em; border: none; border-radius: 14px; color: #2a0f2e; background: linear-gradient(135deg, #ffc145, #ff4fa3); cursor: pointer; box-shadow: 0 6px 20px rgba(255, 79, 163, 0.35); }
+.bingo-btn:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
+.options { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; color: #d9b8d0; font-size: 0.9rem; }
+.controls { display: flex; flex-direction: column; gap: 0.5rem; }
+button.primary { padding: 0.8rem; font-size: 1rem; font-weight: 700; border: none; border-radius: 10px; color: #1a0f2e; background: linear-gradient(135deg, #34e89e, #3b9dff); cursor: pointer; }
+button.primary:disabled { opacity: 0.5; cursor: default; }
+button.secondary { padding: 0.6rem; font-size: 0.9rem; font-weight: 600; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); color: #fff4fb; cursor: pointer; }
+.panel { background: rgba(20, 8, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 14px; padding: 1rem; text-align: left; }
+.panel h2 { margin: 0 0 0.5rem; font-size: 1.05rem; }
+.list { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 0.25rem; }
+ul.list { list-style: none; padding-left: 0; }
+.list .pts { color: #ffc145; font-weight: 700; margin-left: 0.4rem; }
+.muted { color: #b892ad; list-style: none; }
+@media (prefers-reduced-motion: reduce) { .ball.pop, .card .cell.nope { animation: none; } }

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Bingo</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="bingo.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1a0f2e">
+</head>
+<body>
+  <a id="back-link" href="index.html">&larr; Back to chat</a>
+  <main id="app">
+    <h1>🅱️ Bingo</h1>
+    <p class="tagline">Valk calls the numbers. Mark them on your card — get 5 in a row (any direction) and hit <b>BINGO!</b> first.</p>
+    <div id="caller" class="caller">
+      <div id="ball" class="ball idle">?</div>
+      <div class="recent-wrap"><div class="recent-label">Last called</div><div id="recent" class="recent"></div></div>
+    </div>
+    <div id="status" class="status" aria-live="polite">Connecting…</div>
+    <div id="card" class="card" role="grid" aria-label="Your bingo card"></div>
+    <button id="bingo-btn" class="bingo-btn" type="button" disabled>BINGO!</button>
+    <div class="options">
+      <label><input type="checkbox" id="auto-mark" checked> Auto-mark my card</label>
+      <label><input type="checkbox" id="speak"> 🔊 Read numbers aloud</label>
+    </div>
+    <div class="controls">
+      <button id="start-btn" class="primary" type="button">Start a game</button>
+      <button id="invite-btn" class="secondary" type="button">📣 Invite the chat room</button>
+    </div>
+    <section class="panel">
+      <h2>Players</h2>
+      <ul id="players" class="list"></ul>
+    </section>
+    <section class="panel">
+      <h2>🏆 Most Bingos in this room</h2>
+      <ol id="leaderboard" class="list"><li class="muted">Loading…</li></ol>
+    </section>
+  </main>
+  <script src="error-report.js"></script>
+  <script src="bingo.js"></script>
+  <script src="update-prompt.js"></script>
+</body>
+</html>

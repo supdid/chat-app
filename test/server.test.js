@@ -9166,3 +9166,54 @@ describe('Dots & Boxes (2026-11-30)', () => {
     } finally { await s.stop(); }
   });
 });
+
+describe('Bingo (2026-11-30)', () => {
+  test('false claims are refused (with a wait); a real line wins and goes on the room board', async () => {
+    const s = await startTestServer({ BINGO_CALL_MS: '60', BINGO_FALSE_WAIT_MS: '300' }, 3243);
+    try {
+      const conn = () => new Promise((res) => { const w = new WebSocket('ws://localhost:3243'); w.on('open', () => res(w)); });
+      const a = await conn(); const b = await conn();
+      send(a, { type: 'bingo-join', code: 'BINGO', name: 'Caller' });
+      const ia = await waitFor(a, (m) => m.type === 'bingo-init');
+      assert.equal(ia.card.length, 5);
+      assert.equal(ia.card[2][2], 0, 'free middle');
+      for (let c = 0; c < 5; c++) for (let r = 0; r < 5; r++) if (!(r === 2 && c === 2)) {
+        const n = ia.card[r][c];
+        assert.ok(n >= c * 15 + 1 && n <= c * 15 + 15, `column ${c} number ${n} in range`);
+      }
+      send(b, { type: 'bingo-join', code: 'BINGO', name: 'Player2' });
+      await waitFor(b, (m) => m.type === 'bingo-init');
+      const cardA = waitFor(a, (m) => m.type === 'bingo-new-card');
+      send(a, { type: 'bingo-start' });
+      const card = (await cardA).card;
+      send(a, { type: 'bingo-claim' }); // nothing called yet
+      assert.equal((await waitFor(a, (m) => m.type === 'bingo-false')).seconds, 0.3);
+      // wait until one of A's lines is fully called, then claim (after the false-claim wait)
+      const lines = [];
+      for (let i = 0; i < 5; i++) { lines.push([0, 1, 2, 3, 4].map((c) => card[i][c])); lines.push([0, 1, 2, 3, 4].map((r) => card[r][i])); }
+      lines.push([0, 1, 2, 3, 4].map((i) => card[i][i])); lines.push([0, 1, 2, 3, 4].map((i) => card[i][4 - i]));
+      let called = [];
+      const done = await new Promise((resolve) => {
+        const h = (raw) => {
+          const m = JSON.parse(raw);
+          if (m.type === 'bingo-call') {
+            called = m.called;
+            if (lines.some((l) => l.every((n) => n === 0 || called.includes(n)))) { a.off('message', h); resolve(true); }
+          }
+          if (m.type === 'bingo-over') { a.off('message', h); resolve(false); }
+        };
+        a.on('message', h);
+      });
+      assert.ok(done, 'a line completed before all 75 were called');
+      const overB = waitFor(b, (m) => m.type === 'bingo-over', 3000);
+      send(a, { type: 'bingo-claim' });
+      const over = await overB;
+      assert.equal(over.winner.name, 'Caller');
+      assert.equal(over.winner.line.length, 5);
+      send(a, { type: 'bingo-leaderboard' });
+      const lb = await waitFor(a, (m) => m.type === 'bingo-leaderboard-result');
+      assert.deepEqual(lb.scores.map((x) => [x.name, x.score]), [['Caller', 1]]);
+      a.close(); b.close();
+    } finally { await s.stop(); }
+  });
+});
