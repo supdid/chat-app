@@ -373,6 +373,15 @@ db.exec(`
     until INTEGER,
     PRIMARY KEY (key, room_code)
   );
+  -- 🎅 Secret Santa: who's in, and (after the draw) who each person gives to.
+  CREATE TABLE IF NOT EXISTS santa_entries (
+    room_code TEXT NOT NULL,
+    who_key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    receiver_key TEXT,
+    joined_at INTEGER,
+    PRIMARY KEY (room_code, who_key)
+  );
   -- 🐣 Room pet: one per room. Grows with xp from chatting / feeding / patting.
   CREATE TABLE IF NOT EXISTS room_pets (
     room_code TEXT PRIMARY KEY,
@@ -1920,6 +1929,18 @@ function pickWhoSaidMessage(code) {
     ORDER BY RANDOM() LIMIT 1`).get(code, Date.now() - (process.env.WHOSAID_MIN_AGE_MS != null ? Number(process.env.WHOSAID_MIN_AGE_MS) : 60 * 1000)) || null;
 }
 
+// ---- 🎅 Secret Santa ----
+function getSanta(code) { return db.prepare('SELECT * FROM santa_entries WHERE room_code = ? ORDER BY joined_at').all(code); }
+function joinSanta(code, key, name) {
+  db.prepare('INSERT INTO santa_entries (room_code, who_key, name, receiver_key, joined_at) VALUES (?, ?, ?, NULL, ?) ON CONFLICT(room_code, who_key) DO UPDATE SET name = excluded.name').run(code, key, name, Date.now());
+}
+function leaveSanta(code, key) { return db.prepare('DELETE FROM santa_entries WHERE room_code = ? AND who_key = ?').run(code, key).changes > 0; }
+function setSantaPairs(code, pairs) {
+  const st = db.prepare('UPDATE santa_entries SET receiver_key = ? WHERE room_code = ? AND who_key = ?');
+  db.transaction(() => { for (const [giver, receiver] of pairs) st.run(receiver, code, giver); })();
+}
+function resetSanta(code) { db.prepare('DELETE FROM santa_entries WHERE room_code = ?').run(code); }
+
 // ---- 🐣 Room pet ----
 function getRoomPet(code) { return db.prepare('SELECT * FROM room_pets WHERE room_code = ?').get(code) || null; }
 function adoptRoomPet(code, species, name) {
@@ -3031,6 +3052,7 @@ const deleteRoomCascade = db.transaction((code) => {
   db.prepare('DELETE FROM mod_log WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM room_notes WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM room_pets WHERE room_code = ?').run(code);
+  db.prepare('DELETE FROM santa_entries WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM scheduled_messages WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM room_notify_prefs WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM room_invite_uses WHERE token IN (SELECT token FROM room_invites WHERE room_code = ?)').run(code);
@@ -3347,6 +3369,11 @@ function getAccountByStreamKey(key) {
 }
 
 module.exports = {
+  getSanta,
+  joinSanta,
+  leaveSanta,
+  setSantaPairs,
+  resetSanta,
   getRoomPet,
   adoptRoomPet,
   addRoomPetXp,

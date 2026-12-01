@@ -3352,8 +3352,9 @@ function renderSeenBy() {
 
 function renderSystem(data) {
   const el = document.createElement('div');
-  el.className = 'system' + (data.presence ? ' presence-system' : '') + (data.quiz ? ' quiz-system' : '');
-  if (data.quiz) {
+  el.className = 'system' + (data.presence ? ' presence-system' : '') + (data.quiz || data.private ? ' quiz-system' : '') + (data.private ? ' private-system' : '');
+  if (data.private) el.title = 'Only you can see this';
+  if (data.quiz || data.private) {
     // Chat quiz lines use **bold** for the answer/winner (built safely from text pieces).
     String(data.text).split('**').forEach((part, i) => {
       if (!part) return;
@@ -10237,6 +10238,7 @@ function flushOutbox(code) {
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
 const WHATS_NEW_VERSION = '2026-11-30';
 const WHATS_NEW = [
+  ['🎅', 'Secret Santa', 'Everyone types /santa join, the host types /santa draw, and each person privately finds out who they’re giving a gift to. /santa shows yours again.'],
   ['❄️', 'Winter is here', 'Turn on ❄️ Let it snow or the Winter night background (☰ menu → My settings), and try /christmas or /newyear for a countdown.'],
   ['📅', 'Valk Daily', 'Three quick puzzles a day — the same for everyone. Keep your streak going and share your score in chat! (Games → Puzzles)'],
   ['🤖', 'Play solo vs Valk Bot', 'No one around? Chess, Checkers, Mancala, Tic-Tac-Toe, Connect Four, Reversi, Dots & Boxes, Battleship and Snakes & Ladders all have a 🤖 Play vs Valk Bot button now.'],
@@ -11072,6 +11074,9 @@ const SLASH_COMMANDS = [
   ['/whosaid', '', 'Guess who said an old message from this room'],
   ['/wheel', 'pizza, tacos, sushi', 'Spin a wheel to pick one'],
   ['/christmas', '', 'How long until Christmas'],
+  ['/santa', 'join', 'Join this room’s Secret Santa'],
+  ['/santa', 'draw', 'Draw Secret Santa names (host)'],
+  ['/santa', '', 'See who you’re giving to (only you)'],
   ['/newyear', '', 'How long until New Year'],
   ['/fortune', '', 'Crack a fortune cookie'],
   ['/adopt', '', 'Get a pet egg for this room'],

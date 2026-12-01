@@ -7872,7 +7872,62 @@ function petChatXp(code, room, ws) {
   if (petStage(after.xp) !== petStage(pet.xp)) broadcastPet(code);
 }
 
+// 🎅 Secret Santa: /santa join, /santa leave, /santa list, /santa draw (host, 3+ people),
+// /santa (privately shows who you give to), /santa reset (host). The draw shuffles everyone into
+// one loop (each gives to the next), so nobody gets themselves. Only the giver is ever told.
+function santaKey(ws) { return ws.accountId ? `acct:${ws.accountId}` : `name:${String(ws.profile.name).toLowerCase()}`; }
+function santaTell(code, key, text) {
+  const room = rooms.get(code);
+  if (!room) return;
+  for (const c of room.clients) if (c.readyState === c.OPEN && santaKey(c) === key) send(c, { type: 'system', text, at: Date.now(), private: true });
+}
+function santaCommand(text, code, ws) {
+  const m = text.match(/^\/(?:santa|secretsanta)\b\s*(\w*)\s*$/i);
+  if (!m || !code || !ws) return null;
+  const sub = (m[1] || '').toLowerCase();
+  const key = santaKey(ws);
+  const list = db.getSanta(code);
+  const drawn = list.some((e) => e.receiver_key);
+  const me = list.find((e) => e.who_key === key);
+  const names = () => db.getSanta(code).map((e) => e.name);
+  if (sub === 'join') {
+    if (drawn) return { privateReply: '🎅 Names were already drawn here — ask the host to /santa reset to start a new one.' };
+    db.joinSanta(code, key, ws.profile.name);
+    const n = names();
+    return { kind: 'roll', text: `🎅 joined Secret Santa! (${n.length} in: ${n.join(', ')}) — type /santa join to join too` };
+  }
+  if (sub === 'leave') {
+    if (drawn) return { privateReply: '🎅 Names were already drawn — ask the host to /santa reset if someone needs to drop out.' };
+    if (!db.leaveSanta(code, key)) return { privateReply: '🎅 You weren’t in the Secret Santa.' };
+    return { kind: 'roll', text: `🎅 left Secret Santa (${names().length} still in)` };
+  }
+  if (sub === 'list') {
+    if (!list.length) return { privateReply: '🎅 Nobody has joined yet — /santa join to start one!' };
+    return { privateReply: `🎅 Secret Santa (${list.length}): ${list.map((e) => e.name).join(', ')}${drawn ? ' — names are drawn! Type /santa to see yours.' : ''}` };
+  }
+  if (sub === 'draw' || sub === 'reset') {
+    if (!isRoomMod(db.getRoom(code), ws)) return { privateReply: `🎅 Only the host can ${sub} the Secret Santa.` };
+    if (sub === 'reset') { db.resetSanta(code); return { kind: 'roll', text: '🎅 reset the Secret Santa — /santa join to start a new one' }; }
+    if (drawn) return { privateReply: '🎅 Names were already drawn. /santa reset to start over.' };
+    if (list.length < 3) return { privateReply: `🎅 Need at least 3 people to draw (have ${list.length}). Everyone types /santa join.` };
+    const order = list.map((e) => e.who_key);
+    for (let i = order.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [order[i], order[j]] = [order[j], order[i]]; }
+    const pairs = order.map((g, i) => [g, order[(i + 1) % order.length]]);
+    db.setSantaPairs(code, pairs);
+    const byKey = new Map(list.map((e) => [e.who_key, e.name]));
+    setTimeout(() => { for (const [g, r] of pairs) santaTell(code, g, `🤫🎁 Secret Santa: you’re giving a gift to **${byKey.get(r)}**! Don’t tell anyone. (Type /santa any time to see it again.)`); }, 150);
+    return { kind: 'roll', text: `🎅 drew names for ${list.length} people! Everyone got a private message with who they’re giving to — type /santa to see yours 🤫` };
+  }
+  // plain /santa
+  if (!me) return { privateReply: list.length ? `🎅 You’re not in this room’s Secret Santa${drawn ? ' (names are already drawn)' : ' — /santa join'}.` : '🎅 Start a Secret Santa: everyone types /santa join, then the host types /santa draw.' };
+  if (!me.receiver_key) return { privateReply: `🎅 You’re in! Waiting for the host to /santa draw (${list.length} in so far).` };
+  const to = list.find((e) => e.who_key === me.receiver_key);
+  return { privateReply: `🤫🎁 You’re giving a gift to **${to ? to.name : '(someone who left)'}**. Shh!` };
+}
+
 function resolveServerCommand(text, room = null, code = null, ws = null) {
+  const sc = santaCommand(text, code, ws);
+  if (sc) return sc;
   const pc = roomPetCommand(text, room, code, ws);
   if (pc) return pc;
   const cq = chatQuizCommand(text, room, code);
@@ -13268,6 +13323,7 @@ wss.on('connection', (ws, req) => {
       let secret = null;
       if (!msg.mediaType && !msg.gifId) {
         const cmd = resolveServerCommand(text, room, ws.room, ws);
+        if (cmd && cmd.privateReply) { send(ws, { type: 'system', text: cmd.privateReply, at: Date.now(), private: true }); return; }
         if (cmd) { text = cmd.text; kind = cmd.kind; meta = cmd.meta || null; secret = cmd.secret != null ? cmd.secret : null; }
       }
       // A GIF from the GIF picker arrives as just its GIPHY id; the URL is built here.

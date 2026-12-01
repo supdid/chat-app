@@ -10122,3 +10122,30 @@ describe('/christmas and /newyear (2026-12-01)', () => {
     a.close(); b.close();
   });
 });
+
+describe('Secret Santa (2026-12-01)', () => {
+  test('join, host-only draw for 3+, each giver privately told a different person (never themselves)', async () => {
+    const { ws: host, code } = await joinRoom('Santa1');
+    const b = await joinExistingRoom('Santa2', code);
+    const c = await joinExistingRoom('Santa3', code);
+    for (const [w, n] of [[host, 'Santa1'], [b, 'Santa2']]) {
+      send(w, { type: 'message', text: '/santa join' });
+      await waitFor(c, (m) => m.type === 'message' && m.text.includes('joined Secret Santa') && m.name === n);
+    }
+    send(host, { type: 'message', text: '/santa draw' });
+    assert.match((await waitFor(host, (m) => m.type === 'system' && m.private)).text, /at least 3/);
+    send(c, { type: 'message', text: '/santa join' });
+    await waitFor(host, (m) => m.type === 'message' && /3 in/.test(m.text));
+    send(b, { type: 'message', text: '/santa draw' });
+    assert.match((await waitFor(b, (m) => m.type === 'system' && m.private && /host/.test(m.text))).text, /Only the host/);
+    const got = [host, b, c].map((w) => waitFor(w, (m) => m.type === 'system' && m.private && /giving a gift to/.test(m.text)));
+    send(host, { type: 'message', text: '/santa draw' });
+    const told = (await Promise.all(got)).map((m) => m.text.match(/\*\*(.+?)\*\*/)[1]);
+    assert.deepEqual([...told].sort(), ['Santa1', 'Santa2', 'Santa3']);
+    told.forEach((r, i) => assert.notEqual(r, `Santa${i + 1}`));
+    await sleep(6500);
+    send(c, { type: 'message', text: '/santa' });
+    assert.equal((await waitFor(c, (m) => m.type === 'system' && m.private && /Shh/.test(m.text))).text.match(/\*\*(.+?)\*\*/)[1], told[2]);
+    host.close(); b.close(); c.close();
+  });
+});

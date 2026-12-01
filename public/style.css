@@ -3453,3 +3453,5 @@ body.bg-winter { background: radial-gradient(ellipse at 50% 110%, #2b4f7a 0%, tr
 .snow-layer span { position: absolute; top: -20px; color: #fff; animation-name: snowfall; animation-timing-function: linear; animation-iteration-count: infinite; text-shadow: 0 0 4px rgba(255, 255, 255, 0.6); }
 @keyframes snowfall { 0% { transform: translate(0, -20px); } 50% { transform: translate(18px, 50vh); } 100% { transform: translate(-6px, 105vh); } }
 body.less-motion .snow-layer { display: none; }
+.system.private-system { border: 1px dashed rgba(255, 209, 102, 0.7); border-radius: 10px; padding: 0.35rem 0.7rem; background: rgba(28, 22, 8, 0.92); color: #fff3cf; }
+.system.private-system::after { content: ' · only you can see this'; opacity: 0.6; font-size: 0.8em; }
