@@ -3468,3 +3468,19 @@ body.less-motion .snow-layer { display: none; }
 @keyframes gift-shake { 25% { transform: translateX(-5px) rotate(-6deg); } 75% { transform: translateX(5px) rotate(6deg); } }
 @keyframes gift-pop { from { transform: scale(0.2) rotate(-20deg); } 70% { transform: scale(1.2); } }
 body.less-motion .gift-box, body.less-motion .gift-card.pop .gift-big { animation: none; }
+
+/* 🎅 Holiday hats on avatars (a personal display option, on by default in December) */
+body.holiday-hats .avatar { position: relative; overflow: visible; }
+body.holiday-hats .avatar img { border-radius: 50%; }
+body.holiday-hats .avatar::after {
+  content: ''; position: absolute; top: -9px; right: -5px; width: 19px; height: 15px;
+  background: linear-gradient(to top, #ffffff 0 4px, #d62828 4px);
+  clip-path: polygon(0 100%, 100% 100%, 72% 0);
+  transform: rotate(22deg); pointer-events: none;
+}
+body.holiday-hats .avatar::before {
+  content: ''; position: absolute; top: -11px; right: -3px; width: 6px; height: 6px; border-radius: 50%;
+  background: #fff; z-index: 1; pointer-events: none;
+}
+body.holiday-hats .avatar.small::after { top: -8px; right: -5px; width: 15px; height: 12px; }
+body.holiday-hats .avatar.small::before { top: -9px; right: -3px; width: 5px; height: 5px; }

@@ -9300,6 +9300,23 @@ function applyMyBackground(name) {
   });
 })();
 
+// --- 🎅 Holiday hats: on by default from Dec 1–26 unless you switch them off (this device only) ---
+(function () {
+  const box = document.getElementById('holiday-hats-input');
+  const now = new Date();
+  const season = now.getMonth() === 11 && now.getDate() <= 26;
+  let pref = null;
+  try { pref = localStorage.getItem('valk-holiday-hats'); } catch (err) { /* ignore */ }
+  const on = pref === null ? season : pref === '1';
+  document.body.classList.toggle('holiday-hats', on);
+  if (!box) return;
+  box.checked = on;
+  box.addEventListener('change', () => {
+    document.body.classList.toggle('holiday-hats', box.checked);
+    try { localStorage.setItem('valk-holiday-hats', box.checked ? '1' : '0'); } catch (err) { /* ignore */ }
+  });
+})();
+
 // --- ❄️ Let it snow: a light, click-through snowfall layer (off with Less motion) ---
 let snowLayer = null;
 function setSnow(on) {
@@ -10295,7 +10312,7 @@ const WHATS_NEW_VERSION = '2026-12-01';
 const WHATS_NEW = [
   ['🎄', 'The holiday update', 'Open a door a day in the 🎄 Advent calendar (/advent), start a 🎅 Secret Santa (/santa join, then the host types /santa draw — add a /santa wish), send a present only your friend can unwrap (/gift @friend), throw a /snowball, and count down with /christmas.'],
   ['🎁', 'Gift Catch', 'A new holiday arcade game: slide the sled to catch presents, grab golden stars and dodge the coal. Games menu → More.'],
-  ['❄️', 'Let it snow', 'Gentle snowfall and new backgrounds (Winter night, Sunset, Galaxy, Candy…) — ☰ menu → My settings. Only you see them.'],
+  ['❄️', 'Let it snow', 'Santa hats on everyone’s avatars, gentle snowfall and new backgrounds (Winter night, Sunset, Galaxy, Candy…) — ☰ menu → My settings. Only you see them.'],
   ['🐣', 'Room pets', '/adopt an egg for your room — it hatches and grows as everyone chats. Keep it happy with /feed and /pat.'],
   ['📊', 'Room Wrapped', 'Type /wrapped to see this room’s year: messages, top chatters, favourite reactions and the busiest day.'],
   ['🎡', 'Spin the wheel', 'Can’t decide? /wheel pizza, tacos, sushi — everyone watches it spin.'],
@@ -11356,7 +11373,7 @@ document.getElementById('room-people-chip').addEventListener('click', () => {
 // Your own settings (sounds, alerts, text size, display options) folded into one "My settings"
 // section, so the room menu starts with the room instead of a long list of options.
 (function groupMySettings() {
-  const ids = ['notify-sound-select', 'room-notify-select', 'keyword-alerts-input', 'show-presence-input', 'text-size-select', 'my-bg-select', 'let-it-snow-input',
+  const ids = ['notify-sound-select', 'room-notify-select', 'keyword-alerts-input', 'show-presence-input', 'text-size-select', 'my-bg-select', 'let-it-snow-input', 'holiday-hats-input',
     'high-contrast-input', 'easy-read-input', 'less-motion-input'];
   const rows = ids.map((id) => { const el = document.getElementById(id); return el && el.closest('.notify-sound-row, .slow-mode-row'); }).filter(Boolean);
   if (!rows.length) return;
