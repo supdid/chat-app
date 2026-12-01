@@ -10393,9 +10393,7 @@ function flushOutbox(code) {
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
 const WHATS_NEW_VERSION = '2026-12-01';
 const WHATS_NEW = [
-  ['🎄', 'The holiday update', 'Open a door a day in the 🎄 Advent calendar (/advent), start a 🎅 Secret Santa (/santa join, then the host types /santa draw — add a /santa wish), send a present only your friend can unwrap (/gift @friend), throw a /snowball, try the /xmasquiz, and count down with /christmas.'],
-  ['🔒', 'Time capsule', '/capsule Next year I want to… seals a message for the room that opens on New Year’s Day. Or pick a time: /capsule 30d Hello future us!'],
-  ['💌', 'Holiday card maker', 'Pick a snowy scene, write your message, add stickers and send the card to your room. ☰ menu or /card.'],
+  ['🎄', 'The holiday update', 'Open a door a day in the 🎄 Advent calendar (/advent), make a 💌 holiday card (/card), start a 🎅 Secret Santa (/santa join — the host types /santa draw), send a present only your friend can unwrap (/gift @friend), seal a 🔒 time capsule that opens on New Year’s Day (/capsule …), throw a /snowball and try the /xmasquiz.'],
   ['☃️', 'Snowball Duel', 'A new 2-player holiday game: secretly pick where to throw and where to stand — first to 3 hits wins. Play a friend or Valk Bot (it learns your favourite lanes!).'],
   ['🎁', 'Gift Catch', 'A new holiday arcade game: slide the sled to catch presents, grab golden stars and dodge the coal. Games menu → More.'],
   ['❄️', 'Let it snow', 'Santa hats on everyone’s avatars, gentle snowfall and new backgrounds (Winter night, Sunset, Galaxy, Candy…) — ☰ menu → My settings. Only you see them.'],
