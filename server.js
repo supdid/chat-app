@@ -10797,6 +10797,35 @@ wss.on('connection', (ws, req) => {
       return;
     }
 
+    // 📝 Room notes: anyone in the room can read; anyone who could post can edit (so muted people
+    // and, in hosts-only rooms, non-hosts can't). Saves carry the version they started from.
+    if (msg.type === 'get-notes' && ws.room) {
+      if (isWsMsgRateLimited(ws)) return;
+      const dbRoom = db.getRoom(ws.room);
+      const room = rooms.get(ws.room);
+      const canEdit = !(room && room.muted && room.muted.has(ws.profile.name)) && !(dbRoom && dbRoom.hosts_only && !isRoomMod(dbRoom, ws));
+      send(ws, { type: 'notes', ...db.getRoomNotes(ws.room), canEdit });
+      return;
+    }
+    if (msg.type === 'save-notes' && ws.room) {
+      if (isWsMsgRateLimited(ws)) return;
+      const dbRoom = db.getRoom(ws.room);
+      const room = rooms.get(ws.room);
+      if (room && room.muted && room.muted.has(ws.profile.name)) { send(ws, { type: 'error', message: 'You have been muted in this room' }); return; }
+      if (dbRoom && dbRoom.hosts_only && !isRoomMod(dbRoom, ws)) { send(ws, { type: 'error', message: 'Only the host and co-hosts can edit notes in this room' }); return; }
+      const text = applyWordFilter(dbRoom, String(msg.text || '').slice(0, ROOM_NOTES_MAX));
+      const result = db.saveRoomNotes(ws.room, text, ws.profile.name, Number(msg.baseVersion) || 0, msg.force === true);
+      if (!result.ok) { send(ws, { type: 'notes-conflict', ...result.notes }); return; }
+      send(ws, { type: 'notes-saved', ...result.notes });
+      broadcastRoom(ws.room, { type: 'notes-updated', version: result.notes.version, updatedBy: ws.profile.name, at: result.notes.updatedAt });
+      // a short note in the chat, at most once every 2 minutes per room
+      if (room && (!room.notesAnnouncedAt || Date.now() - room.notesAnnouncedAt > 2 * 60 * 1000)) {
+        room.notesAnnouncedAt = Date.now();
+        broadcastRoom(ws.room, { type: 'system', text: `📝 ${ws.profile.name} updated the room notes (☰ menu → Room notes)`, at: Date.now() });
+      }
+      return;
+    }
+
     if (msg.type === 'get-room-stats' && ws.room) {
       if (isWsMsgRateLimited(ws)) return;
       send(ws, { type: 'room-stats', code: ws.room, ...db.getRoomStats(ws.room) });
@@ -12053,6 +12082,7 @@ function sweepDisappearingMessages() {
 setInterval(sweepDisappearingMessages, Number(process.env.DISAPPEAR_SWEEP_MS) || 60 * 1000);
 
 const MAX_MY_STICKERS = 40;
+const ROOM_NOTES_MAX = 5000;
 // Games you can invite the room to (page + display name).
 const INVITE_GAMES = {
   typerace: ['typerace.html', '⌨️ Type Race'], quickdraw: ['quickdraw.html', '⚡ Quick Draw'], wordguess: ['wordguess.html', '🟩 Word Guess'],

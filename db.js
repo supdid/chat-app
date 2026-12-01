@@ -373,6 +373,15 @@ db.exec(`
     until INTEGER,
     PRIMARY KEY (key, room_code)
   );
+  -- 📝 Shared room notes: one editable text per room. version goes up on every save so two
+  -- people editing at once can be told instead of one silently overwriting the other.
+  CREATE TABLE IF NOT EXISTS room_notes (
+    room_code TEXT PRIMARY KEY,
+    text TEXT,
+    updated_at INTEGER,
+    updated_by TEXT,
+    version INTEGER
+  );
   -- What hosts/co-hosts did in a room (kicks, mutes, bans, deletions, setting changes).
   CREATE TABLE IF NOT EXISTS mod_log (
     room_code TEXT,
@@ -1879,6 +1888,22 @@ function addLeaderboardPoint(code, game, name, accountId = null) {
   return next;
 }
 
+// ---- 📝 Room notes ----
+function getRoomNotes(code) {
+  const row = db.prepare('SELECT text, updated_at, updated_by, version FROM room_notes WHERE room_code = ?').get(code);
+  return row ? { text: row.text || '', updatedAt: row.updated_at, updatedBy: row.updated_by, version: row.version } : { text: '', updatedAt: 0, updatedBy: null, version: 0 };
+}
+// Saves only if nobody else saved since baseVersion (or force). Returns { ok, notes }.
+function saveRoomNotes(code, text, name, baseVersion, force = false) {
+  const cur = getRoomNotes(code);
+  if (!force && baseVersion !== cur.version) return { ok: false, notes: cur };
+  const version = cur.version + 1;
+  db.prepare(`INSERT INTO room_notes (room_code, text, updated_at, updated_by, version) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(room_code) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at, updated_by = excluded.updated_by, version = excluded.version`)
+    .run(code, text, Date.now(), name, version);
+  return { ok: true, notes: getRoomNotes(code) };
+}
+
 // ---- Fight for Glory PvP win streak (global, not room-scoped — Online Play is always one shared
 // lobby across every room, same reasoning as bb-join's own GLOBAL-LOBBY fallback) ----
 // Unlike every other leaderboard in this app (client-reported best score, room-scoped), a streak
@@ -2957,6 +2982,7 @@ const deleteRoomCascade = db.transaction((code) => {
   db.prepare('DELETE FROM room_emojis WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM room_cohosts WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM mod_log WHERE room_code = ?').run(code);
+  db.prepare('DELETE FROM room_notes WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM scheduled_messages WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM room_notify_prefs WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM room_invite_uses WHERE token IN (SELECT token FROM room_invites WHERE room_code = ?)').run(code);
@@ -3273,6 +3299,8 @@ function getAccountByStreamKey(key) {
 }
 
 module.exports = {
+  getRoomNotes,
+  saveRoomNotes,
   addLeaderboardPoint,
   getRecentRoomVisitors,
   setRoomIcon,

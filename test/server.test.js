@@ -9363,3 +9363,52 @@ describe('closing a game tab removes you from the new games (2026-11-30)', () =>
     }
   });
 });
+
+describe('Room notes (2026-11-30)', () => {
+  test('save, conflict when two people edit, keep-mine overwrite, mute and hosts-only, word filter', async () => {
+    const { ws: host, code } = await joinRoom('NotesHost');
+    const guest = await joinExistingRoom('NotesGuest', code);
+    send(guest, { type: 'get-notes' });
+    const empty = await waitFor(guest, (m) => m.type === 'notes');
+    assert.equal(empty.text, '');
+    assert.equal(empty.version, 0);
+    assert.equal(empty.canEdit, true);
+    // host saves; the guest is told
+    const told = waitFor(guest, (m) => m.type === 'notes-updated');
+    send(host, { type: 'save-notes', text: 'Game night: Friday 7pm', baseVersion: 0 });
+    const saved = await waitFor(host, (m) => m.type === 'notes-saved');
+    assert.equal(saved.version, 1);
+    assert.equal((await told).updatedBy, 'NotesHost');
+    // guest was editing the old version (0): conflict, with the latest text
+    send(guest, { type: 'save-notes', text: 'Bring snacks', baseVersion: 0 });
+    const clash = await waitFor(guest, (m) => m.type === 'notes-conflict');
+    assert.equal(clash.text, 'Game night: Friday 7pm');
+    assert.equal(clash.updatedBy, 'NotesHost');
+    send(guest, { type: 'save-notes', text: 'Bring snacks', baseVersion: 1, force: true });
+    assert.equal((await waitFor(guest, (m) => m.type === 'notes-saved')).version, 2);
+    // word filter applies
+    send(host, { type: 'set-word-filter', words: 'pineapple' });
+    await sleep(300);
+    send(guest, { type: 'save-notes', text: 'no pineapple pizza', baseVersion: 2 });
+    const filtered = await waitFor(guest, (m) => m.type === 'notes-saved');
+    assert.ok(!/pineapple/i.test(filtered.text), filtered.text);
+    // muted people can't edit
+    send(host, { type: 'mute-user', name: 'NotesGuest' });
+    await sleep(300);
+    send(guest, { type: 'save-notes', text: 'sneaky', baseVersion: 3 });
+    assert.match((await waitFor(guest, (m) => m.type === 'error' && /muted/.test(m.message))).message, /muted/);
+    await sleep(3500); // host has sent a lot too — stay under the spam limit
+    send(host, { type: 'unmute-user', name: 'NotesGuest' });
+    // hosts-only room: only the host can edit
+    send(host, { type: 'set-hosts-only', on: true });
+    await sleep(300);
+    send(guest, { type: 'get-notes' });
+    assert.equal((await waitFor(guest, (m) => m.type === 'notes')).canEdit, false);
+    await sleep(3500); // stay under the 8-messages-per-6s limit
+    send(guest, { type: 'save-notes', text: 'nope', baseVersion: 3 });
+    assert.match((await waitFor(guest, (m) => m.type === 'error' && /notes/.test(m.message))).message, /host/);
+    send(host, { type: 'save-notes', text: 'Rules: be kind', baseVersion: 3 });
+    assert.equal((await waitFor(host, (m) => m.type === 'notes-saved')).text, 'Rules: be kind');
+    host.close(); guest.close();
+  });
+});

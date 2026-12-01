@@ -1394,6 +1394,12 @@ function handleServerMessage(data) {
       }
       break;
 
+    case 'notes':
+    case 'notes-saved':
+    case 'notes-conflict':
+    case 'notes-updated':
+      handleNotesMessage(data);
+      break;
     case 'system':
       renderSystem(data);
       if (data.birthday) playScreenEffect('confetti');
@@ -9263,6 +9269,77 @@ function renderBestOf(messages) {
     statsBody.appendChild(row);
   });
 }
+// --- 📝 Room notes ---
+const notesModal = document.getElementById('notes-modal');
+const notesText = document.getElementById('notes-text');
+const notesInfo = document.getElementById('notes-info');
+const notesCount = document.getElementById('notes-count');
+const notesSave = document.getElementById('notes-save');
+const notesConflict = document.getElementById('notes-conflict');
+let notesVersion = 0;
+let notesDirty = false;
+let notesLatest = null;
+function notesTimeAgo(at) {
+  if (!at) return '';
+  const mins = Math.round((Date.now() - at) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs} h ago`;
+  return new Date(at).toLocaleDateString();
+}
+function showNotes(d) {
+  notesVersion = d.version;
+  notesText.value = d.text || '';
+  notesDirty = false;
+  notesInfo.textContent = d.updatedBy ? `Last edited by ${d.updatedBy}, ${notesTimeAgo(d.updatedAt)}` : 'No notes yet';
+  notesCount.textContent = `${notesText.value.length}/5000`;
+  if (typeof d.canEdit === 'boolean') {
+    notesText.readOnly = !d.canEdit;
+    notesSave.classList.toggle('hidden', !d.canEdit);
+    if (!d.canEdit) notesInfo.textContent += ' · only hosts can edit here';
+  }
+  notesConflict.classList.add('hidden');
+}
+document.getElementById('room-notes-btn').addEventListener('click', () => {
+  closeMenu();
+  notesInfo.textContent = 'Loading…';
+  notesConflict.classList.add('hidden');
+  notesModal.classList.remove('hidden');
+  ws.send(JSON.stringify({ type: 'get-notes' }));
+  setTimeout(() => notesText.focus(), 50);
+});
+notesText.addEventListener('input', () => { notesDirty = true; notesCount.textContent = `${notesText.value.length}/5000`; });
+function saveNotes(force) {
+  notesSave.disabled = true;
+  ws.send(JSON.stringify({ type: 'save-notes', text: notesText.value, baseVersion: notesVersion, force: !!force }));
+  setTimeout(() => { notesSave.disabled = false; }, 800);
+}
+notesSave.addEventListener('click', () => saveNotes(false));
+notesText.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); saveNotes(false); } });
+document.getElementById('notes-keep-mine').addEventListener('click', () => saveNotes(true));
+document.getElementById('notes-take-theirs').addEventListener('click', () => { if (notesLatest) showNotes(notesLatest); });
+function closeNotes() {
+  if (notesDirty && !confirm('Close without saving your changes to the notes?')) return;
+  notesDirty = false;
+  notesModal.classList.add('hidden');
+}
+document.getElementById('notes-close').addEventListener('click', closeNotes);
+notesModal.addEventListener('click', (e) => { if (e.target === notesModal) closeNotes(); });
+function handleNotesMessage(d) {
+  if (d.type === 'notes') showNotes(d);
+  else if (d.type === 'notes-saved') { showNotes(d); showAppToast('📝 Notes saved'); }
+  else if (d.type === 'notes-conflict') {
+    notesLatest = d;
+    document.getElementById('notes-conflict-by').textContent = d.updatedBy || 'Someone';
+    notesVersion = d.version; // "Keep mine" overwrites on top of the latest
+    notesConflict.classList.remove('hidden');
+  } else if (d.type === 'notes-updated') {
+    // someone else saved: refresh if it's open and you haven't started editing
+    if (!notesModal.classList.contains('hidden') && !notesDirty && myProfile && d.updatedBy !== myProfile.name) ws.send(JSON.stringify({ type: 'get-notes' }));
+  }
+}
+
 document.getElementById('room-stats-btn').addEventListener('click', () => {
   closeMenu();
   statsTitle.textContent = '📈 Room stats';
@@ -9945,6 +10022,7 @@ function flushOutbox(code) {
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
 const WHATS_NEW_VERSION = '2026-11-30';
 const WHATS_NEW = [
+  ['📝', 'Room notes', 'Every room now has a shared notepad (☰ menu → Room notes) for plans, rules and lists. If two people edit at once, nobody’s changes get lost.'],
   ['⚫', 'Reversi', 'New 2-player board game: trap your opponent’s discs to flip them to your colour. Legal moves glow on your turn. /play reversi'],
   ['🐿️', 'Voice message effects', 'After recording a voice message 🎙️ you can listen back and add an effect — Chipmunk, Deep, Giant, Robot, Echo or Radio — before sending.'],
   ['🐍', 'Snakes & Ladders', 'New game for 2–4 players: Valk rolls the dice, ladders take you up, snakes slide you down, a 6 rolls again. Exactly 100 to win! /play snakes'],
