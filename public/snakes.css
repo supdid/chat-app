@@ -1,0 +1,47 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: radial-gradient(circle at 20% 0%, #1f4a2c 0%, #0f2418 55%) fixed; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #f2fff4; }
+.hidden { display: none !important; }
+#back-link { position: fixed; top: 0.75rem; left: 0.75rem; z-index: 30; background: rgba(6, 20, 12, 0.65); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 999px; padding: 0.45rem 0.9rem; font-size: 0.85rem; color: #f2fff4; text-decoration: none; }
+#app { max-width: 600px; margin: 0 auto; padding: 3.5rem 12px 2rem; display: flex; flex-direction: column; gap: 0.8rem; text-align: center; }
+h1 { margin: 0; font-size: 1.75rem; }
+.tagline { margin: 0; color: #b5d6bd; }
+.status { font-weight: 700; font-size: 1.05rem; min-height: 1.4em; }
+.status .timer { color: #b5d6bd; font-weight: 500; margin-left: 0.4rem; }
+.players { display: flex; flex-wrap: wrap; gap: 0.45rem; justify-content: center; }
+.pl { display: flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.7rem; border-radius: 999px; background: rgba(255,255,255,0.07); border: 2px solid transparent; font-weight: 600; }
+.pl.turn { border-color: currentColor; box-shadow: 0 0 12px -2px currentColor; }
+.pl.left { opacity: 0.45; text-decoration: line-through; }
+.pl .tok { width: 0.85rem; height: 0.85rem; border-radius: 50%; background: currentColor; border: 2px solid #fff; }
+.pl .nm, .pl .sq { color: #f2fff4; }
+.pl .sq { font-variant-numeric: tabular-nums; opacity: 0.8; }
+#board-wrap { background: #0b1a10; border: 1px solid rgba(255,255,255,0.12); border-radius: 16px; padding: 8px; }
+#board { width: 100%; max-height: min(55vh, 540px); display: block; margin: 0 auto; }
+#board .sq-a { fill: #f6efd9; }
+#board .sq-b { fill: #e3d6b3; }
+#board .num { font-size: 0.24px; fill: #6b5a3a; font-weight: 700; }
+#board .num.hot { fill: #2a7a3c; }
+#board .start-zone { fill: rgba(255,255,255,0.06); }
+#board .start-label { font-size: 0.28px; fill: #b5d6bd; font-weight: 700; }
+#board .rail { stroke: #8a5a2b; stroke-width: 0.07; stroke-linecap: round; }
+#board .rung { stroke: #b98a4a; stroke-width: 0.05; stroke-linecap: round; }
+#board .snake-body { fill: none; stroke-width: 0.17; stroke-linecap: round; }
+#board .snake-belly { fill: none; stroke-width: 0.06; stroke-linecap: round; stroke-dasharray: 0.08 0.1; opacity: 0.7; }
+#board .snake-eye { fill: #fff; }
+#board .token { stroke: #fff; stroke-width: 0.06; filter: drop-shadow(0 0.04px 0.05px rgba(0,0,0,0.6)); }
+#board .token.me { stroke: #111; stroke-width: 0.07; }
+.roll-row { display: flex; gap: 0.75rem; align-items: center; justify-content: center; }
+.die { width: 64px; height: 64px; border-radius: 14px; background: #fff; color: #1a1a1a; display: grid; place-items: center; font-size: 2.2rem; font-weight: 900; box-shadow: 0 4px 16px rgba(0,0,0,0.35); flex-shrink: 0; }
+.die.rolling { animation: tumble 0.5s linear; }
+@keyframes tumble { 0% { transform: rotate(0) scale(0.8); } 50% { transform: rotate(200deg) scale(1.1); } 100% { transform: rotate(360deg) scale(1); } }
+button.roll { flex: 1; max-width: 320px; }
+.controls { display: flex; flex-direction: column; gap: 0.5rem; }
+button.primary { padding: 0.85rem; font-size: 1.05rem; font-weight: 800; border: none; border-radius: 12px; color: #0f2418; background: linear-gradient(135deg, #b4f25a, #34e89e); cursor: pointer; }
+button.primary:disabled { opacity: 0.45; cursor: default; }
+button.secondary { padding: 0.6rem; font-size: 0.9rem; font-weight: 600; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); color: #f2fff4; cursor: pointer; }
+.panel { background: rgba(6, 20, 12, 0.85); border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; padding: 1rem; text-align: left; }
+.panel h2 { margin: 0 0 0.5rem; font-size: 1.05rem; }
+.list { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 0.25rem; }
+.list .pts { color: #b4f25a; font-weight: 700; margin-left: 0.4rem; }
+.muted { color: #8fb39a; list-style: none; }
+.watchers { color: #8fb39a; font-size: 0.85rem; width: 100%; }
+@media (prefers-reduced-motion: reduce) { .die.rolling { animation: none; } }

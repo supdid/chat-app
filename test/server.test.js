@@ -9217,3 +9217,59 @@ describe('Bingo (2026-11-30)', () => {
     } finally { await s.stop(); }
   });
 });
+
+describe('Snakes & Ladders (2026-11-30)', () => {
+  test('whole games follow the rules: exact 100, ladders up, snakes down, a 6 rolls again; winner scores', async () => {
+    const s = await startTestServer({ SL_ROLL_GAP_MS: '0' }, 3244);
+    try {
+      const conn = () => new Promise((res) => { const w = new WebSocket('ws://localhost:3244'); w.on('open', () => res(w)); });
+      const players = [];
+      let jumps = null;
+      for (const name of ['Slither', 'Climber']) {
+        const ws = await conn();
+        send(ws, { type: 'sl-join', code: 'SNAKE', name });
+        const init = await waitFor(ws, (m) => m.type === 'sl-init');
+        jumps = init.jumps;
+        players.push({ ws, id: init.id, name });
+        await sleep(100);
+      }
+      for (const [from, to] of Object.entries(jumps)) assert.ok(+from !== to && to >= 1 && to < 100 && +from > 1 && +from < 100);
+      for (let game = 0; game < 2; game++) {
+        const started = waitFor(players[1].ws, (m) => m.type === 'sl-state' && m.phase === 'playing' && !m.last);
+        send(players[0].ws, { type: 'sl-start' });
+        let st = await started;
+        const posOf = (state, id) => state.players.find((p) => p.id === id).pos;
+        let rolls = 0;
+        while (st.phase === 'playing' && rolls < 3000) {
+          const mover = players.find((p) => p.id === st.turn);
+          const before = posOf(st, mover.id);
+          const next = waitFor(mover.ws, (m) => m.type === 'sl-state' && m.last && m.last.n === (st.last ? st.last.n : 0) + 1);
+          send(mover.ws, { type: 'sl-roll' });
+          const ns = await next;
+          const L = ns.last;
+          rolls++;
+          assert.equal(L.from, before);
+          assert.ok(L.die >= 1 && L.die <= 6);
+          const raw = before + L.die;
+          assert.equal(L.landed, raw > 100 ? 200 - raw : raw, 'exact-100 bounce');
+          assert.equal(L.to, jumps[L.landed] || L.landed, 'jumps applied');
+          if (L.via === 'ladder') assert.ok(L.to > L.landed);
+          if (L.via === 'snake') assert.ok(L.to < L.landed);
+          if (ns.phase === 'playing') {
+            if (L.die === 6) assert.equal(ns.turn, mover.id, 'a 6 rolls again');
+            else assert.notEqual(ns.turn, mover.id);
+          }
+          st = ns;
+        }
+        assert.equal(st.phase, 'over');
+        const w = st.players.find((p) => p.id === st.winner);
+        assert.equal(w.pos, 100);
+        assert.equal(w.wins >= 1, true);
+      }
+      send(players[0].ws, { type: 'sl-leaderboard' });
+      const lb = await waitFor(players[0].ws, (m) => m.type === 'sl-leaderboard-result');
+      assert.equal(lb.scores.reduce((a, x) => a + x.score, 0), 2, 'two games, two wins recorded');
+      for (const p of players) p.ws.close();
+    } finally { await s.stop(); }
+  });
+});

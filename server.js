@@ -6111,6 +6111,93 @@ function leaveBingo(ws) {
   ws.bingoRoom = null;
 }
 
+// ---- 🐍🪜 Snakes & Ladders: 2–4 players, the server rolls the dice. Land on a ladder's foot to
+// climb, a snake's head to slide down. Need exactly 100 to win (overshoot bounces back). A 6
+// rolls again. If someone doesn't roll within the turn time, Valk rolls for them. ----
+const SL_JUMPS = { 4: 14, 9: 31, 20: 38, 28: 84, 40: 59, 51: 67, 63: 81, 71: 91, // ladders
+  17: 7, 54: 34, 62: 19, 64: 60, 87: 24, 93: 73, 95: 75, 99: 78 };          // snakes
+const SL_TURN_MS = Number(process.env.SL_TURN_MS) || 30 * 1000;
+const SL_ROLL_GAP_MS = process.env.SL_ROLL_GAP_MS != null ? Number(process.env.SL_ROLL_GAP_MS) : 700;
+const SL_MAX_PLAYERS = 4;
+const SL_COLORS = ['#ff5c7a', '#3b9dff', '#34e89e', '#ffc145'];
+function broadcastSl(code, data) {
+  const room = rooms.get(code);
+  if (!room || !room.sl) return;
+  const payload = JSON.stringify(data);
+  for (const client of room.sl.clients.keys()) if (client.readyState === client.OPEN) client.send(payload);
+}
+function slState(g) {
+  return {
+    type: 'sl-state', phase: g.phase, turn: g.turn, turnEndsAt: g.turnEndsAt, last: g.last, winner: g.winner,
+    players: g.seats.map((p) => ({ id: p.id, name: p.name, color: p.color, pos: p.pos, wins: p.wins, left: !!p.left })),
+    watching: [...g.clients.values()].filter((c) => !g.seats.includes(c)).map((c) => c.name),
+  };
+}
+function slSetTurn(code, g, id) {
+  clearTimeout(g.turnTimer);
+  g.turn = id;
+  g.turnEndsAt = Date.now() + SL_TURN_MS;
+  g.turnTimer = setTimeout(() => {
+    const p = g.seats.find((x) => x.id === id);
+    if (g.phase === 'playing' && g.turn === id && p) { slRoll(code, g, p, true); broadcastSl(code, slState(g)); }
+  }, SL_TURN_MS);
+}
+function slNextTurn(code, g) {
+  const order = g.seats.filter((p) => !p.left);
+  if (!order.length) return;
+  const i = order.findIndex((p) => p.id === g.turn);
+  slSetTurn(code, g, order[(i + 1) % order.length].id);
+}
+function slRoll(code, g, p, auto = false) {
+  const die = crypto.randomInt(1, 7);
+  const from = p.pos;
+  let to = from + die;
+  let bounce = false;
+  if (to > 100) { to = 200 - to; bounce = true; }
+  const landed = to;
+  let via = null;
+  if (SL_JUMPS[to]) { via = SL_JUMPS[to] > to ? 'ladder' : 'snake'; to = SL_JUMPS[to]; }
+  p.pos = to;
+  g.rollNo = (g.rollNo || 0) + 1;
+  g.last = { n: g.rollNo, by: p.id, die, from, landed, to, via, bounce, auto };
+  if (to === 100) {
+    clearTimeout(g.turnTimer);
+    g.phase = 'over';
+    g.turn = null;
+    g.winner = p.id;
+    p.wins += 1;
+    if (g.seats.length >= 2) db.addLeaderboardPoint(code, 'snakes', p.name, p.accountId);
+  } else if (die === 6) slSetTurn(code, g, p.id);
+  else slNextTurn(code, g);
+}
+function leaveSl(ws) {
+  const code = ws.slRoom;
+  if (!code) return;
+  const room = rooms.get(code);
+  const g = room && room.sl;
+  if (g) {
+    const me = g.clients.get(ws);
+    g.clients.delete(ws);
+    if (me) {
+      clearRoomActivity(code, me.name);
+      if (g.phase !== 'playing') g.seats = g.seats.filter((p) => p !== me);
+      else if (g.seats.includes(me)) {
+        me.left = true;
+        const left = g.seats.filter((p) => !p.left);
+        if (left.length < 2) {
+          clearTimeout(g.turnTimer);
+          g.phase = 'over';
+          g.turn = null;
+          g.winner = left[0] ? left[0].id : null;
+        } else if (g.turn === me.id) slNextTurn(code, g);
+      }
+    }
+    if (g.clients.size === 0) { clearTimeout(g.turnTimer); delete room.sl; }
+    else broadcastSl(code, slState(g));
+  }
+  ws.slRoom = null;
+}
+
 // ---- Type Race: everyone types the same passage; live progress, server-timed WPM. ----
 const TR_PASSAGES = [
   'The quick brown fox jumps over the lazy dog while the sleepy cat watches from a sunny window.',
@@ -8707,6 +8794,7 @@ wss.on('connection', (ws, req) => {
       if (db.isBannedFromRoom(code, ws.accountId || null, name)) { send(ws, { type: 'bingo-join-error', message: "You've been banned from this room" }); return; }
       if (ws.bingoRoom === code) return;
       if (ws.bingoRoom) leaveBingo(ws);
+    if (ws.slRoom) leaveSl(ws);
       const room = getOrCreateRoom(code);
       if (!room.bingo) room.bingo = { players: new Map(), phase: 'lobby', deck: [], called: [], callTimer: null, winner: null };
       const g = room.bingo;
@@ -8772,6 +8860,69 @@ wss.on('connection', (ws, req) => {
     }
 
     if (msg.type === 'bingo-leave') { leaveBingo(ws); return; }
+
+    if (msg.type === 'sl-join') {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = String(msg.code || '').toUpperCase().trim();
+      const name = String(msg.name || 'Player').slice(0, 30).trim() || 'Player';
+      if (!code) return;
+      if (db.isBannedFromRoom(code, ws.accountId || null, name)) { send(ws, { type: 'sl-join-error', message: "You've been banned from this room" }); return; }
+      if (ws.slRoom === code) return;
+      if (ws.slRoom) leaveSl(ws);
+      const room = getOrCreateRoom(code);
+      if (!room.sl) room.sl = { clients: new Map(), seats: [], phase: 'lobby', turn: null, turnEndsAt: 0, turnTimer: null, last: null, winner: null };
+      const g = room.sl;
+      if (g.clients.size >= MAX_GAME_PLAYERS) { send(ws, { type: 'sl-full' }); return; }
+      const me = { id: crypto.randomUUID(), name, color: null, pos: 0, wins: 0, accountId: ws.scoreAccountId || null };
+      ws.slRoom = code;
+      g.clients.set(ws, me);
+      if (g.phase !== 'playing' && g.seats.length < SL_MAX_PLAYERS) g.seats.push(me);
+      send(ws, { type: 'sl-init', id: me.id, jumps: SL_JUMPS });
+      broadcastSl(code, slState(g));
+      setRoomActivity(code, name, 'sl');
+      return;
+    }
+
+    if (msg.type === 'sl-start' && ws.slRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = ws.slRoom;
+      const g = rooms.get(code) && rooms.get(code).sl;
+      if (!g || g.phase === 'playing') return;
+      const me = g.clients.get(ws);
+      g.seats = [...g.clients.values()].filter((p) => g.seats.includes(p) && !p.left);
+      for (const p of g.clients.values()) if (!g.seats.includes(p) && g.seats.length < SL_MAX_PLAYERS) g.seats.push(p);
+      if (!g.seats.includes(me)) { send(ws, { type: 'sl-error', message: 'The game is full (4 players) — you can watch this one.' }); return; }
+      if (g.seats.length < 2) { send(ws, { type: 'sl-error', message: 'You need at least 2 players — invite someone!' }); return; }
+      g.seats.forEach((p, i) => { p.pos = 0; p.left = false; p.color = SL_COLORS[i]; });
+      g.rollNo = 0;
+      g.phase = 'playing';
+      g.last = null;
+      g.winner = null;
+      slSetTurn(code, g, g.seats[crypto.randomInt(g.seats.length)].id);
+      broadcastSl(code, slState(g));
+      return;
+    }
+
+    if (msg.type === 'sl-roll' && ws.slRoom) {
+      const code = ws.slRoom;
+      const g = rooms.get(code) && rooms.get(code).sl;
+      const me = g && g.clients.get(ws);
+      if (!g || !me || g.phase !== 'playing' || g.turn !== me.id) return;
+      // a little gap between rolls so the board animation can keep up
+      if (g.last && g.last.at && Date.now() - g.last.at < SL_ROLL_GAP_MS) return;
+      slRoll(code, g, me);
+      g.last.at = Date.now();
+      broadcastSl(code, slState(g));
+      return;
+    }
+
+    if (msg.type === 'sl-leaderboard' && ws.slRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      send(ws, { type: 'sl-leaderboard-result', scores: db.getLeaderboard(ws.slRoom, 'snakes', 10) });
+      return;
+    }
+
+    if (msg.type === 'sl-leave') { leaveSl(ws); return; }
 
     if (msg.type === 'tr-join') {
       if (isWsMsgRateLimited(ws)) return;
@@ -11702,7 +11853,7 @@ const INVITE_GAMES = {
   fighterplane: ['fighterplane.html', '🛩️ Fighter Plane'], geometrywave: ['geometrywave.html', '🔺 Geometry Wave'],
   stickfighter: ['stickfighter.html', '🥊 Stick Fighter'], whiteboard: ['whiteboard.html', '🖌️ Whiteboard'], hello: ['hello.html', '👋 Hello'],
   minesweeper: ['minesweeper.html', '💣 Minesweeper'], memory: ['memory.html', '🧠 Memory Match'],
-  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'],
+  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'], snakes: ['snakes.html', '🐍 Snakes & Ladders'],
 };
 const ROOM_ACCENTS = ['sunset', 'grape', 'candy', 'fire', 'ocean', 'gold', 'forest', 'mono'];
 const SCHEDULE_MAX_AHEAD_MS = 30 * 24 * 60 * 60 * 1000;
@@ -11857,6 +12008,7 @@ function isRoomFullyEmpty(room) {
   if (room.tr && room.tr.players && room.tr.players.size > 0) return false;
   if (room.dab && room.dab.clients && room.dab.clients.size > 0) return false;
   if (room.bingo && room.bingo.players && room.bingo.players.size > 0) return false;
+  if (room.sl && room.sl.clients && room.sl.clients.size > 0) return false;
   return true;
 }
 setInterval(() => {

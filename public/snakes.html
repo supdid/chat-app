@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Snakes & Ladders</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="snakes.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f2418">
+</head>
+<body>
+  <a id="back-link" href="index.html">&larr; Back to chat</a>
+  <main id="app">
+    <h1>🐍 Snakes &amp; Ladders 🪜</h1>
+    <p class="tagline">Roll the dice and race to 100. Ladders take you up, snakes slide you down. Roll a 6 to go again!</p>
+    <div id="status" class="status" aria-live="polite">Connecting…</div>
+    <div id="players" class="players"></div>
+    <div id="board-wrap"><svg id="board" viewBox="0 0 10 10.9" role="img" aria-label="Snakes and ladders board"></svg></div>
+    <div class="roll-row">
+      <div id="die" class="die" aria-hidden="true">🎲</div>
+      <button id="roll-btn" class="primary roll" type="button" disabled>Roll the dice</button>
+    </div>
+    <div id="lobby" class="controls">
+      <button id="start-btn" class="primary" type="button">Start game</button>
+      <button id="invite-btn" class="secondary" type="button">📣 Invite the chat room</button>
+    </div>
+    <section class="panel">
+      <h2>🏆 Most wins in this room</h2>
+      <ol id="leaderboard" class="list"><li class="muted">Loading…</li></ol>
+    </section>
+  </main>
+  <script src="error-report.js"></script>
+  <script src="snakes.js"></script>
+  <script src="update-prompt.js"></script>
+</body>
+</html>
