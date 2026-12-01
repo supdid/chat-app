@@ -9086,7 +9086,18 @@ describe('chat quiz games (2026-11-30)', () => {
     await sleep(350);
     send(b, { type: 'message', text: '/skip' });
     await waitFor(a, (m) => m.type === 'message' && /skipped the quiz — the answer was \*\*.+\*\*/.test(m.text));
-    a.close(); b.close();
+    // flags and capitals: the revealed answer, typed back, would have won
+    const c = await joinExistingRoom('QuizC', code); // a fresh sender (the chat spam limit is 8 per 6s)
+    for (const cmd of ['/flagquiz', '/capitals']) {
+      await sleep(400);
+      send(c, { type: 'message', text: cmd });
+      await waitFor(b, (m) => m.type === 'message' && /Flag quiz|Capitals quiz/.test(m.text));
+      await sleep(400);
+      send(c, { type: 'message', text: '/skip' });
+      const sk = await waitFor(b, (m) => m.type === 'message' && /skipped the quiz/.test(m.text));
+      assert.match(sk.text, /\*\*[A-Z][a-zA-Z .]+\*\*/);
+    }
+    a.close(); b.close(); c.close();
   });
 });
 

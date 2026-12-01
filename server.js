@@ -6577,6 +6577,33 @@ const EMOJI_QUIZ = [
   ['🐟🍚🥢', 'a food', ['sushi']], ['🌮🌮🌮', 'a food', ['tacos', 'taco']], ['🍫🏭', 'a movie', ['charlie and the chocolate factory', 'willy wonka', 'wonka']],
   ['🤖❤️🌱', 'a movie', ['wall-e', 'walle', 'wall e']], ['👸🍎😴', 'a fairy tale', ['snow white']],
 ];
+// [flag, accepted answers] — first answer is the one shown when revealed.
+const FLAG_QUIZ = [
+  ['🇫🇷', ['france']], ['🇩🇪', ['germany']], ['🇮🇹', ['italy']], ['🇪🇸', ['spain']], ['🇵🇹', ['portugal']],
+  ['🇬🇧', ['united kingdom', 'uk', 'britain', 'great britain', 'england']], ['🇮🇪', ['ireland']], ['🇳🇱', ['netherlands', 'holland']],
+  ['🇧🇪', ['belgium']], ['🇨🇭', ['switzerland']], ['🇦🇹', ['austria']], ['🇸🇪', ['sweden']], ['🇳🇴', ['norway']],
+  ['🇩🇰', ['denmark']], ['🇫🇮', ['finland']], ['🇵🇱', ['poland']], ['🇬🇷', ['greece']], ['🇹🇷', ['turkey', 'turkiye']],
+  ['🇺🇦', ['ukraine']], ['🇺🇸', ['united states', 'usa', 'us', 'america']], ['🇨🇦', ['canada']], ['🇲🇽', ['mexico']],
+  ['🇧🇷', ['brazil']], ['🇦🇷', ['argentina']], ['🇨🇱', ['chile']], ['🇨🇴', ['colombia']], ['🇵🇪', ['peru']],
+  ['🇯🇲', ['jamaica']], ['🇯🇵', ['japan']], ['🇨🇳', ['china']], ['🇰🇷', ['south korea', 'korea']], ['🇮🇳', ['india']],
+  ['🇵🇰', ['pakistan']], ['🇹🇭', ['thailand']], ['🇻🇳', ['vietnam']], ['🇮🇩', ['indonesia']], ['🇵🇭', ['philippines']],
+  ['🇦🇺', ['australia']], ['🇳🇿', ['new zealand']], ['🇿🇦', ['south africa']], ['🇳🇬', ['nigeria']], ['🇪🇬', ['egypt']],
+  ['🇰🇪', ['kenya']], ['🇲🇦', ['morocco']], ['🇸🇦', ['saudi arabia']], ['🇮🇱', ['israel']], ['🇦🇪', ['united arab emirates', 'uae']],
+  ['🇷🇺', ['russia']], ['🇮🇸', ['iceland']], ['🇨🇺', ['cuba']], ['🇯🇴', ['jordan']], ['🇬🇭', ['ghana']], ['🇪🇹', ['ethiopia']],
+];
+const CAPITAL_QUIZ = [
+  ['France', ['paris']], ['Japan', ['tokyo']], ['Italy', ['rome']], ['Spain', ['madrid']], ['Germany', ['berlin']],
+  ['the United Kingdom', ['london']], ['Canada', ['ottawa']], ['Australia', ['canberra']], ['the USA', ['washington dc', 'washington', 'dc']],
+  ['Mexico', ['mexico city']], ['Brazil', ['brasilia']], ['Argentina', ['buenos aires']], ['Egypt', ['cairo']], ['Kenya', ['nairobi']],
+  ['China', ['beijing']], ['India', ['new delhi', 'delhi']], ['Russia', ['moscow']], ['Greece', ['athens']], ['Portugal', ['lisbon']],
+  ['Ireland', ['dublin']], ['the Netherlands', ['amsterdam']], ['Belgium', ['brussels']], ['Sweden', ['stockholm']], ['Norway', ['oslo']],
+  ['Denmark', ['copenhagen']], ['Finland', ['helsinki']], ['Poland', ['warsaw']], ['Austria', ['vienna']], ['Switzerland', ['bern', 'berne']],
+  ['Turkey', ['ankara']], ['South Korea', ['seoul']], ['Thailand', ['bangkok']], ['Vietnam', ['hanoi']], ['Indonesia', ['jakarta']],
+  ['the Philippines', ['manila']], ['New Zealand', ['wellington']], ['South Africa', ['pretoria', 'cape town']], ['Nigeria', ['abuja']],
+  ['Morocco', ['rabat']], ['Saudi Arabia', ['riyadh']], ['Iceland', ['reykjavik']], ['Cuba', ['havana']], ['Peru', ['lima']],
+  ['Chile', ['santiago']], ['Colombia', ['bogota']], ['Ukraine', ['kyiv', 'kiev']], ['Scotland', ['edinburgh']], ['Wales', ['cardiff']],
+  ['Hungary', ['budapest']], ['the Czech Republic', ['prague']], ['Jamaica', ['kingston']], ['Ghana', ['accra']], ['Pakistan', ['islamabad']],
+];
 function quizNorm(s) { return String(s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
 function scrambleWord(w) {
   for (let tries = 0; tries < 20; tries++) {
@@ -6610,6 +6637,16 @@ function startChatQuiz(code, room, type) {
     const m = makeMathQuestion();
     q = { type, answers: [m.answer], reveal: m.answer, text: `➗ Math race: what is **${m.prompt}**? First correct answer wins!`,
       hint: `💡 Hint: the answer has ${m.answer.length} digit${m.answer.length === 1 ? '' : 's'} and ends in ${m.answer.slice(-1)}.` };
+  } else if (type === 'flag') {
+    const [flag, answers] = FLAG_QUIZ[crypto.randomInt(FLAG_QUIZ.length)];
+    const shown = answers[0].replace(/\b\w/g, (c) => c.toUpperCase());
+    q = { type, answers, reveal: shown, text: `🏳️ Flag quiz — which country is this? ${flag}`,
+      hint: `💡 Hint: it starts with **${shown[0]}** and has ${answers[0].replace(/ /g, '').length} letters.` };
+  } else if (type === 'capital') {
+    const [country, answers] = CAPITAL_QUIZ[crypto.randomInt(CAPITAL_QUIZ.length)];
+    const shown = answers[0].replace(/\b\w/g, (c) => c.toUpperCase());
+    q = { type, answers, reveal: shown, text: `🏛️ Capitals quiz — what is the capital of **${country}**?`,
+      hint: `💡 Hint: it starts with **${shown[0]}**.` };
   } else {
     const [emoji, what, answers] = EMOJI_QUIZ[crypto.randomInt(EMOJI_QUIZ.length)];
     q = { type, answers, reveal: answers[0], text: `🧩 Emoji quiz — guess ${what}: ${emoji}`,
@@ -6629,7 +6666,7 @@ function startChatQuiz(code, room, type) {
 // Returns a command result for /scramble, /mathrace, /emojiquiz, /skip, or null.
 function chatQuizCommand(text, room, code) {
   if (!room || !code) return null;
-  const m = text.match(/^\/(scramble|mathrace|math|emojiquiz|skip)\s*$/i);
+  const m = text.match(/^\/(scramble|mathrace|math|emojiquiz|flagquiz|flags|capitals|capital|skip)\s*$/i);
   if (!m) return null;
   const cmd = m[1].toLowerCase();
   if (cmd === 'skip') {
@@ -6640,7 +6677,8 @@ function chatQuizCommand(text, room, code) {
     return { kind: 'roll', text: `🧠 skipped the quiz — the answer was **${q.reveal}**` };
   }
   if (room.chatQuiz) return { kind: 'roll', text: `🧠 A quiz is already going! ${room.chatQuiz.text.replace(/ — first.*$| First correct.*$/, '')} (or /skip)` };
-  const type = cmd === 'scramble' ? 'scramble' : cmd === 'emojiquiz' ? 'emoji' : 'math';
+  const type = cmd === 'scramble' ? 'scramble' : cmd === 'emojiquiz' ? 'emoji'
+    : (cmd === 'flagquiz' || cmd === 'flags') ? 'flag' : (cmd === 'capitals' || cmd === 'capital') ? 'capital' : 'math';
   const q = startChatQuiz(code, room, type);
   return { kind: 'roll', text: q.text };
 }
