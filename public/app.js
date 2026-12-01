@@ -9271,6 +9271,46 @@ function renderBestOf(messages) {
     statsBody.appendChild(row);
   });
 }
+// --- 🎮 Games menu: sorted into small groups, with a NEW badge on recent games ---
+const GAME_GROUPS = [
+  ['🎲 Board games — play together', ['dots', 'bingo', 'snakes', 'reversi', 'battleship', 'tictactoe', 'chess']],
+  ['🎉 Party games', ['pictionary', 'trivia', 'hangman', 'wordguess', 'typerace', 'quickdraw']],
+  ['⚔️ Action', ['blockbattle', 'reload', 'firefight', 'stickfighter', 'fighterplane', 'webswing', 'geometrywave', 'seincejump']],
+  ['🧩 Puzzles', ['minesweeper', 'sudoku', 'memory', 'echo', 'g2048']],
+  ['🕹️ More', ['snake', 'buildcraft', 'hello']],
+];
+const NEW_GAMES_UNTIL = Date.parse('2026-12-15T00:00:00Z');
+const NEW_GAMES = ['dots', 'bingo', 'snakes', 'reversi', 'battleship'];
+(function groupGameTiles() {
+  const grid = document.querySelector('.games-grid');
+  if (!grid) return;
+  const placed = new Set();
+  const frag = document.createDocumentFragment();
+  for (const [title, ids] of GAME_GROUPS) {
+    const tiles = ids.map((id) => document.getElementById(`${id}-link`)).filter(Boolean);
+    if (!tiles.length) continue;
+    const h = document.createElement('div');
+    h.className = 'games-group-title';
+    h.textContent = title;
+    frag.appendChild(h);
+    for (const t of tiles) { frag.appendChild(t); placed.add(t); }
+  }
+  // anything not in a group yet (a newly added game) still shows, at the end
+  for (const t of [...grid.querySelectorAll('.game-tile')]) if (!placed.has(t)) frag.appendChild(t);
+  grid.appendChild(frag);
+  if (Date.now() < NEW_GAMES_UNTIL) {
+    for (const id of NEW_GAMES) {
+      const t = document.getElementById(`${id}-link`);
+      if (t && !t.querySelector('.new-badge')) {
+        const b = document.createElement('span');
+        b.className = 'new-badge';
+        b.textContent = 'NEW';
+        t.appendChild(b);
+      }
+    }
+  }
+})();
+
 // --- 📝 Room notes ---
 const notesModal = document.getElementById('notes-modal');
 const notesText = document.getElementById('notes-text');

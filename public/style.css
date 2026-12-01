@@ -3420,3 +3420,9 @@ body.less-motion *, body.less-motion *::before, body.less-motion *::after {
 .notes-conflict p { margin: 0 0 0.4rem; }
 #notes-close, #notes-take-theirs { background: transparent; border: 1px solid rgba(255, 255, 255, 0.3); color: var(--text-color); }
 :root[data-theme="light"] #notes-close, :root[data-theme="light"] #notes-take-theirs { border-color: rgba(10, 30, 45, 0.3); }
+
+/* 🎮 Games menu groups + NEW badges */
+.games-grid .games-group-title { grid-column: 1 / -1; margin: 0.6rem 0 0.1rem; font-size: 0.82rem; font-weight: 700; letter-spacing: 0.02em; color: var(--text-muted); text-align: left; }
+.games-grid .games-group-title:first-child { margin-top: 0; }
+.game-tile { position: relative; }
+.game-tile .new-badge { position: absolute; top: -6px; right: -4px; background: #ff4fa3; color: #fff; font-size: 0.62rem; font-weight: 900; letter-spacing: 0.05em; padding: 0.12rem 0.38rem; border-radius: 999px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); }
