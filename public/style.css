@@ -3497,3 +3497,4 @@ body.holiday-hats .avatar.small::before { top: -9px; right: -3px; width: 5px; he
 .capsule-words { font-size: 1.1rem; font-weight: 700; white-space: pre-wrap; word-break: break-word; }
 .capsule-card.pop .capsule-icon { animation: gift-pop 0.5s ease-out; }
 body.less-motion .capsule-card.pop .capsule-icon { animation: none; }
+:root[data-theme="light"] .capsule-left { color: #b45309; }

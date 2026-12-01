@@ -10319,9 +10319,13 @@ describe('time capsules (2026-12-01)', () => {
       const sealed = await waitFor(b, (m) => m.type === 'message' && m.kind === 'capsule');
       assert.equal(sealed.meta.sealed, true);
       assert.ok(!JSON.stringify(sealed).includes('top secret'), 'words are not sent while sealed');
-      const opened = await waitFor(b, (m) => m.type === 'capsule-opened' && m.messageId === sealed.id, 8000);
+      // both arrive together — listen for both before either lands
+      const [opened, line] = await Promise.all([
+        waitFor(b, (m) => m.type === 'capsule-opened' && m.messageId === sealed.id, 8000),
+        waitFor(b, (m) => m.type === 'system' && /time capsule just opened/.test(m.text), 8000),
+      ]);
       assert.equal(opened.meta.words, 'top secret plans');
-      assert.match((await waitFor(b, (m) => m.type === 'system' && /time capsule just opened/.test(m.text))).text, /top secret plans/);
+      assert.match(line.text, /top secret plans/);
       // rejoining shows it opened
       const c = await conn();
       send(c, { type: 'join-server', username: 'CapC' });
