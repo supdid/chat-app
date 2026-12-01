@@ -5688,6 +5688,9 @@ function ttApplyMove(code, tt, symbol, rowIn, colIn) {
   tt.winner = result ? result.symbol : null;
   tt.winCells = result ? result.cells : null;
   if (result && result.symbol !== 'draw') {
+    const names = [...tt.players.values()].filter((p) => p.symbol).map((p) => ({ name: p.name, symbol: p.symbol })).concat(tt.bot ? [{ name: tt.bot.name, symbol: tt.bot.symbol }] : []);
+    const w = names.find((p) => p.symbol === result.symbol);
+    if (w && names.length >= 2) announceGameResult(code, `tt-${tt.mode}`, winLine(w.name, names.filter((p) => p !== w).map((p) => p.name), tt.mode === 'connect4' ? 'Connect Four' : 'Tic-Tac-Toe'));
     if (tt.bot && tt.bot.symbol === result.symbol) tt.bot.wins += 1;
     for (const [pWs, p] of tt.players) {
       if (p.symbol !== result.symbol) continue;
@@ -5941,6 +5944,9 @@ function chApplyMove(code, ch, color, from, to, scoreWs) {
   if (!opponentHasMove) {
     ch.winner = opponentInCheck ? color : 'draw';
     if (ch.winner !== 'draw') {
+      const names = [...ch.players.values()].filter((p) => p.color).map((p) => ({ name: p.name, color: p.color })).concat(ch.bot ? [{ name: ch.bot.name, color: ch.bot.color }] : []);
+      const w = names.find((p) => p.color === color);
+      if (w) announceGameResult(code, 'chess', winLine(w.name, names.filter((p) => p !== w).map((p) => p.name), 'Chess', ' (checkmate!)'));
       if (ch.bot && ch.bot.color === color) ch.bot.wins += 1;
       for (const [pWs, p] of ch.players) {
         if (p.color !== color) continue;
@@ -6232,6 +6238,10 @@ function dabFinish(code, g) {
   const active = dabActiveSeats(g);
   const best = Math.max(...active.map((p) => p.score));
   g.winners = active.filter((p) => p.score === best).map((p) => p.id);
+  if (g.winners.length === 1) {
+    const w = active.find((p) => p.id === g.winners[0]);
+    announceGameResult(code, 'dots', winLine(w.name, g.seats.filter((p) => p !== w).map((p) => p.name), 'Dots & Boxes', ` (${w.score} boxes)`));
+  }
   for (const p of active) {
     if (g.winners.includes(p.id) && g.winners.length === 1 && g.seats.length >= 2) {
       p.wins += 1;
@@ -6457,6 +6467,7 @@ function slRoll(code, g, p, auto = false) {
     g.winner = p.id;
     p.wins += 1;
     if (g.seats.length >= 2 && !g.seats.some((x) => x.isBot)) db.addLeaderboardPoint(code, 'snakes', p.name, p.accountId);
+    if (g.seats.length >= 2) announceGameResult(code, 'snakes', winLine(p.name, g.seats.filter((x) => x !== p).map((x) => x.name), 'Snakes & Ladders'));
   } else if (die === 6) slSetTurn(code, g, p.id);
   else slNextTurn(code, g);
 }
@@ -6548,6 +6559,8 @@ function rvEnd(code, g, forfeitBy = null) {
     wp.wins += 1;
     // games against the bot are practice: they don't go on the room board
     if (!g.seats.some((p) => p.isBot)) db.addLeaderboardPoint(code, 'reversi', wp.name, wp.accountId);
+    const { b: nb, w: nw } = rvCount(g.board);
+    announceGameResult(code, 'reversi', winLine(wp.name, g.seats.filter((p) => p !== wp).map((p) => p.name), 'Reversi', forfeitBy ? '' : ` (${Math.max(nb, nw)}–${Math.min(nb, nw)})`));
   }
 }
 function rvSetTurn(code, g, color) {
@@ -6717,6 +6730,7 @@ function bsFire(code, g, shooter, r, c, auto = false) {
     g.winner = shooter.id;
     shooter.wins += 1;
     if (!g.seats.some((p) => p.isBot)) db.addLeaderboardPoint(code, 'battleship', shooter.name, shooter.accountId);
+    announceGameResult(code, 'battleship', winLine(shooter.name, [target.name], 'Battleship'));
   } else bsSetTurn(code, g, target.id);
   return true;
 }
@@ -6914,7 +6928,11 @@ function ckEnd(code, g, winnerColor) {
   g.mustFrom = null;
   g.winner = winnerColor; // 'r' | 'b' | 'draw'
   const wp = g.seats.find((p) => p.color === winnerColor);
-  if (wp) { wp.wins += 1; if (!g.seats.some((p) => p.isBot)) db.addLeaderboardPoint(code, 'checkers', wp.name, wp.accountId); }
+  if (wp) {
+    wp.wins += 1;
+    if (!g.seats.some((p) => p.isBot)) db.addLeaderboardPoint(code, 'checkers', wp.name, wp.accountId);
+    announceGameResult(code, 'checkers', winLine(wp.name, g.seats.filter((p) => p !== wp).map((p) => p.name), 'Checkers'));
+  }
 }
 function ckSetTurn(code, g, color) {
   clearTimeout(g.turnTimer);
@@ -7053,7 +7071,11 @@ function mcEnd(code, g, forfeitSide = null) {
   if (forfeitSide !== null) win = 1 - forfeitSide;
   g.winner = win;
   const wp = g.seats.find((p) => p.side === win);
-  if (wp) { wp.wins += 1; if (!g.seats.some((p) => p.isBot)) db.addLeaderboardPoint(code, 'mancala', wp.name, wp.accountId); }
+  if (wp) {
+    wp.wins += 1;
+    if (!g.seats.some((p) => p.isBot)) db.addLeaderboardPoint(code, 'mancala', wp.name, wp.accountId);
+    announceGameResult(code, 'mancala', winLine(wp.name, g.seats.filter((p) => p !== wp).map((p) => p.name), 'Mancala', forfeitSide === null ? ` (${Math.max(a, b)}–${Math.min(a, b)})` : ''));
+  }
 }
 function mcSetTurn(code, g, side) {
   clearTimeout(g.turnTimer);
@@ -7185,6 +7207,13 @@ function whEnd(code) {
     return { id: p.id, name: p.name, score, words };
   }).sort((a, b) => b.score - a.score);
   const missed = [...g.allWords].filter((w) => !counts.has(w)).sort((a, b) => b.length - a.length).slice(0, 12);
+  if (results.length && results[0].score > 0) {
+    const top = results[0];
+    const longest = top.words[0] ? top.words[0].w.toUpperCase() : '';
+    announceGameResult(code, 'wordhunt', results.length > 1
+      ? `🔠 ${top.name} won Word Hunt with ${top.score} points${longest ? ` (best word: ${longest})` : ''}!`
+      : `🔠 ${top.name} scored ${top.score} in Word Hunt${longest ? ` (best word: ${longest})` : ''}`);
+  }
   broadcastWh(code, { type: 'wh-over', results, missed, total: g.allWords.size });
 }
 function leaveWh(ws) {
@@ -7200,6 +7229,24 @@ function leaveWh(ws) {
     else broadcastWh(code, { type: 'wh-players', players: whPlayers(g) });
   }
   ws.whRoom = null;
+}
+
+// 🏆 A short line in the room's chat when someone wins one of the board games (at most one per
+// game per room per minute, so a quick run of rematches can't flood the chat).
+function announceGameResult(code, game, text) {
+  const room = rooms.get(code);
+  if (!room || !room.clients || !room.clients.size) return;
+  room.resultAnnounced = room.resultAnnounced || new Map();
+  const lastAt = room.resultAnnounced.get(game) || 0;
+  if (Date.now() - lastAt < 60 * 1000) return;
+  room.resultAnnounced.set(game, Date.now());
+  broadcastRoom(code, { type: 'system', text, at: Date.now(), gameResult: game });
+}
+function winLine(winnerName, loserNames, gameTitle, extra = '') {
+  const losers = loserNames.filter(Boolean);
+  const isBot = (n) => /Valk Bot/.test(n);
+  if (isBot(winnerName)) return `🤖 ${winnerName.replace(/^🤖\s*/, '')} beat ${losers.join(' & ')} at ${gameTitle}${extra} — rematch?`;
+  return `🏆 ${winnerName} beat ${losers.length ? losers.join(' & ') : 'everyone'} at ${gameTitle}${extra}!`;
 }
 
 // ---- Type Race: everyone types the same passage; live progress, server-timed WPM. ----
@@ -9955,6 +10002,7 @@ wss.on('connection', (ws, req) => {
       me.wins += 1;
       g.winner = { id: me.id, name: me.name, line, card: me.card };
       db.addLeaderboardPoint(code, 'bingo', me.name, me.accountId);
+      announceGameResult(code, 'bingo', `🅱️ ${me.name} got BINGO! (${g.called.length} numbers called)`);
       broadcastBingo(code, { type: 'bingo-over', winner: g.winner, players: bingoPlayers(g) });
       return;
     }

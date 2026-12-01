@@ -7920,7 +7920,7 @@ describe('more fair commands (2026-11-09)', () => {
 
     send(a, { type: 'message', text: '/icebreaker' });
     const ice = await waitFor(b, (m) => m.type === 'message' && m.kind === 'icebreaker');
-    assert.ok(ice.text.length > 10 && /\?$/.test(ice.text), ice.text);
+    assert.ok(ice.text.length > 10 && ice.text.includes('?'), ice.text); // one icebreaker ends '...? Defend your answer.'
 
     send(a, { type: 'message', text: '/rps banana' });
     const plain = await waitFor(b, (m) => m.type === 'message' && m.text === '/rps banana');
@@ -9997,6 +9997,42 @@ describe('Word Hunt (2026-12-01)', () => {
       const lb = await waitFor(a, (m) => m.type === 'wh-leaderboard-result');
       assert.deepEqual(lb.scores.map((x) => x.name).sort(), ['Ada', 'Bo']);
       a.close(); b.close();
+    } finally { await s.stop(); }
+  });
+});
+
+describe('game results in the room chat (2026-12-01)', () => {
+  test('finishing a board game posts one short result line to the room', async () => {
+    const s = await startTestServer({ BOT_THINK_MS: '5' }, 3257);
+    try {
+      const conn = () => new Promise((res) => { const w = new WebSocket('ws://localhost:3257'); w.on('open', () => res(w)); });
+      const chat = await conn();
+      send(chat, { type: 'join-server', username: 'Watcher' });
+      await waitFor(chat, (m) => m.type === 'joined-server');
+      send(chat, { type: 'create-room' });
+      const { code } = await waitFor(chat, (m) => m.type === 'joined-room');
+      const game = await conn();
+      send(game, { type: 'bs-join', code, name: 'Captain' });
+      await waitFor(game, (m) => m.type === 'bs-state');
+      send(game, { type: 'bs-add-bot' });
+      await waitFor(game, (m) => m.type === 'bs-state' && m.hasBot);
+      await sleep(100);
+      send(game, { type: 'bs-start' });
+      await waitFor(game, (m) => m.type === 'bs-state' && m.phase === 'setup');
+      send(game, { type: 'bs-ready' });
+      let st = await waitFor(game, (m) => m.type === 'bs-state' && m.phase === 'battle');
+      const announced = waitFor(chat, (m) => m.type === 'system' && m.gameResult === 'battleship', 30000);
+      let i = 0;
+      while (st.phase === 'battle' && i < 200) {
+        const before = st.me.shotsTaken.length + st.opp.shotsTaken.length;
+        const next = waitFor(game, (m) => m.type === 'bs-state' && (m.phase !== 'battle' || m.me.shotsTaken.length + m.opp.shotsTaken.length > before), 5000);
+        if (st.turn === st.me.id) { send(game, { type: 'bs-fire', r: Math.floor(i / 10), c: i % 10 }); i++; }
+        st = await next;
+      }
+      const line = await announced;
+      assert.match(line.text, /Battleship/);
+      assert.match(line.text, /Captain|Valk Bot/);
+      chat.close(); game.close();
     } finally { await s.stop(); }
   });
 });
