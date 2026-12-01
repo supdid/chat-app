@@ -9262,7 +9262,7 @@ textSizeSelect.addEventListener('change', () => {
 });
 
 // --- 🖼️ My background (this device only; a room's own wallpaper still shows in the chat area) ---
-const MY_BGS = ['plain', 'sunset', 'ocean', 'galaxy', 'forest', 'candy'];
+const MY_BGS = ['plain', 'sunset', 'ocean', 'galaxy', 'forest', 'candy', 'winter'];
 function applyMyBackground(name) {
   for (const b of MY_BGS) document.body.classList.remove(`bg-${b}`);
   if (MY_BGS.includes(name)) document.body.classList.add(`bg-${name}`);
@@ -9278,6 +9278,37 @@ function applyMyBackground(name) {
     applyMyBackground(sel.value);
     try { localStorage.setItem('valk-my-bg', sel.value); } catch (err) { /* ignore */ }
   });
+})();
+
+// --- ❄️ Let it snow: a light, click-through snowfall layer (off with Less motion) ---
+let snowLayer = null;
+function setSnow(on) {
+  const reduce = document.body.classList.contains('less-motion') || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (on && !reduce && !snowLayer) {
+    snowLayer = document.createElement('div');
+    snowLayer.className = 'snow-layer';
+    snowLayer.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 36; i++) {
+      const f = document.createElement('span');
+      f.textContent = i % 3 ? '•' : '❄';
+      f.style.left = `${Math.random() * 100}%`;
+      f.style.fontSize = `${8 + Math.random() * 12}px`;
+      f.style.opacity = String(0.35 + Math.random() * 0.5);
+      f.style.animationDuration = `${9 + Math.random() * 12}s`;
+      f.style.animationDelay = `${-Math.random() * 20}s`;
+      snowLayer.appendChild(f);
+    }
+    document.body.appendChild(snowLayer);
+  } else if ((!on || reduce) && snowLayer) { snowLayer.remove(); snowLayer = null; }
+}
+(function () {
+  const box = document.getElementById('let-it-snow-input');
+  let on = false;
+  try { on = localStorage.getItem('valk-snow') === '1'; } catch (err) { /* ignore */ }
+  setSnow(on);
+  if (!box) return;
+  box.checked = on;
+  box.addEventListener('change', () => { setSnow(box.checked); try { localStorage.setItem('valk-snow', box.checked ? '1' : '0'); } catch (err) { /* ignore */ } });
 })();
 
 // --- Display options: high contrast, easy-reading font, less motion (saved per device) ---
@@ -9296,6 +9327,7 @@ for (const [inputId, cls, key] of DISPLAY_OPTIONS) {
   input.addEventListener('change', () => {
     document.body.classList.toggle(cls, input.checked);
     try { localStorage.setItem(key, input.checked ? '1' : '0'); } catch (err) { /* ignore */ }
+    if (cls === 'less-motion') { let snowOn = false; try { snowOn = localStorage.getItem('valk-snow') === '1'; } catch (err) { /* ignore */ } setSnow(snowOn); }
   });
 }
 
@@ -10205,6 +10237,7 @@ function flushOutbox(code) {
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
 const WHATS_NEW_VERSION = '2026-11-30';
 const WHATS_NEW = [
+  ['❄️', 'Winter is here', 'Turn on ❄️ Let it snow or the Winter night background (☰ menu → My settings), and try /christmas or /newyear for a countdown.'],
   ['📅', 'Valk Daily', 'Three quick puzzles a day — the same for everyone. Keep your streak going and share your score in chat! (Games → Puzzles)'],
   ['🤖', 'Play solo vs Valk Bot', 'No one around? Chess, Checkers, Mancala, Tic-Tac-Toe, Connect Four, Reversi, Dots & Boxes, Battleship and Snakes & Ladders all have a 🤖 Play vs Valk Bot button now.'],
   ['🐣', 'Room pets', '/adopt an egg for your room — it hatches and grows as you chat. Keep it happy with /feed and /pat, check on it with /pet.'],
@@ -11038,6 +11071,8 @@ const SLASH_COMMANDS = [
   ['/capitals', '', 'Name the capital city'],
   ['/whosaid', '', 'Guess who said an old message from this room'],
   ['/wheel', 'pizza, tacos, sushi', 'Spin a wheel to pick one'],
+  ['/christmas', '', 'How long until Christmas'],
+  ['/newyear', '', 'How long until New Year'],
   ['/fortune', '', 'Crack a fortune cookie'],
   ['/adopt', '', 'Get a pet egg for this room'],
   ['/pet', '', 'See how the room pet is doing'],
@@ -11254,7 +11289,7 @@ document.getElementById('room-people-chip').addEventListener('click', () => {
 // Your own settings (sounds, alerts, text size, display options) folded into one "My settings"
 // section, so the room menu starts with the room instead of a long list of options.
 (function groupMySettings() {
-  const ids = ['notify-sound-select', 'room-notify-select', 'keyword-alerts-input', 'show-presence-input', 'text-size-select', 'my-bg-select',
+  const ids = ['notify-sound-select', 'room-notify-select', 'keyword-alerts-input', 'show-presence-input', 'text-size-select', 'my-bg-select', 'let-it-snow-input',
     'high-contrast-input', 'easy-read-input', 'less-motion-input'];
   const rows = ids.map((id) => { const el = document.getElementById(id); return el && el.closest('.notify-sound-row, .slow-mode-row'); }).filter(Boolean);
   if (!rows.length) return;

@@ -3446,3 +3446,10 @@ body.bg-candy .bubble .meta, body.bg-candy .date-divider, body.bg-candy .system 
 .wheel-card { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; padding: 0.2rem 0; }
 .wheel-card canvas { filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35)); }
 .wheel-result { font-weight: 900; font-size: 1.1rem; }
+
+/* ❄️ Let it snow + Winter night background */
+body.bg-winter { background: radial-gradient(ellipse at 50% 110%, #2b4f7a 0%, transparent 60%), linear-gradient(180deg, #0a1428 0%, #14284a 60%, #1f3d63 100%) fixed !important; }
+.snow-layer { position: fixed; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; }
+.snow-layer span { position: absolute; top: -20px; color: #fff; animation-name: snowfall; animation-timing-function: linear; animation-iteration-count: infinite; text-shadow: 0 0 4px rgba(255, 255, 255, 0.6); }
+@keyframes snowfall { 0% { transform: translate(0, -20px); } 50% { transform: translate(18px, 50vh); } 100% { transform: translate(-6px, 105vh); } }
+body.less-motion .snow-layer { display: none; }

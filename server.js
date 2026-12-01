@@ -7897,6 +7897,21 @@ function resolveServerCommand(text, room = null, code = null, ws = null) {
       return { kind: 'wheel', text: `🎡 spun the wheel: ${options.join(', ')} → **${options[result]}**`, meta: { options, result } };
     }
   }
+  // 🎄 /christmas and /newyear: how long until the next one (server clock, UTC-ish is fine for kids)
+  const hol = text.match(/^\/(christmas|xmas|newyear|new\s*year)\s*$/i);
+  if (hol) {
+    const now = new Date();
+    const isXmas = /^(christmas|xmas)$/i.test(hol[1]);
+    let target = isXmas ? new Date(now.getFullYear(), 11, 25) : new Date(now.getFullYear() + 1, 0, 1);
+    if (isXmas && now >= new Date(now.getFullYear(), 11, 26)) target = new Date(now.getFullYear() + 1, 11, 25);
+    const ms = target - now;
+    if (isXmas && ms <= 0) return { kind: 'roll', text: '🎄 It’s Christmas Day! Merry Christmas! 🎁' };
+    const days = Math.floor(ms / 86400000);
+    const hours = Math.floor((ms % 86400000) / 3600000);
+    return { kind: 'roll', text: isXmas
+      ? `🎄 ${days} day${days === 1 ? '' : 's'} and ${hours} hour${hours === 1 ? '' : 's'} until Christmas! 🎅`
+      : `🎆 ${days} day${days === 1 ? '' : 's'} and ${hours} hour${hours === 1 ? '' : 's'} until New Year! 🥳` };
+  }
   if (/^\/fortune\s*$/i.test(text)) return { kind: 'roll', text: `🥠 cracked a fortune cookie: “${FORTUNES[crypto.randomInt(FORTUNES.length)]}”` };
   const rate = text.match(/^\/rate\s+(.{1,80})$/is);
   if (rate) {

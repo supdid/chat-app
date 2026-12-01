@@ -10110,3 +10110,15 @@ describe('/wheel (2026-12-01)', () => {
     a.close(); b.close();
   });
 });
+
+describe('/christmas and /newyear (2026-12-01)', () => {
+  test('countdowns come from the server', async () => {
+    const { ws: a, code } = await joinRoom('XmasA');
+    const b = await joinExistingRoom('XmasB', code);
+    send(a, { type: 'message', text: '/christmas' });
+    assert.match((await waitFor(b, (m) => m.type === 'message' && m.kind === 'roll' && /Christmas/.test(m.text))).text, /until Christmas|Christmas Day/);
+    send(a, { type: 'message', text: '/newyear' });
+    assert.match((await waitFor(b, (m) => m.type === 'message' && m.kind === 'roll' && /New Year/.test(m.text))).text, /\d+ days? and \d+ hours? until New Year/);
+    a.close(); b.close();
+  });
+});
