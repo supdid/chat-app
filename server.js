@@ -8040,6 +8040,27 @@ function resolveServerCommand(text, room = null, code = null, ws = null) {
       return { kind: 'wheel', text: `🎡 spun the wheel: ${options.join(', ')} → **${options[result]}**`, meta: { options, result } };
     }
   }
+  // 🎁 /mywrapped — your own year (only you see it; /mywrapped share posts it)
+  const mw = text.match(/^\/mywrapped(?:\s+(share))?\s*$/i);
+  if (mw && code && ws) {
+    const year = new Date().getUTCFullYear();
+    const w = db.getMyWrapped({ accountId: ws.accountId || null, name: ws.profile.name, code }, Date.UTC(year, 0, 1), Date.UTC(year + 1, 0, 1));
+    const share = !!mw[1];
+    if (w.total < 3) return { privateReply: `🎁 Your ${year} Wrapped is nearly empty — chat a bit more and try again!` };
+    const lines = [
+      share ? `🎁 My ${year} on Valk!` : `🎁 Your ${year} on Valk${ws.accountId ? '' : ' (in this room — sign in to count every room)'}:`,
+      `💬 ${w.total.toLocaleString('en-US')} messages${w.rooms > 1 ? ` in ${w.rooms} rooms` : ''}`,
+    ];
+    if (w.got) lines.push(`💖 ${w.got} reaction${w.got === 1 ? '' : 's'} on ${share ? 'my' : 'your'} messages`);
+    if (w.gave) lines.push(`😍 Favourite reaction: ${w.gave.emoji} (used ${w.gave.n}×)`);
+    if (w.media) lines.push(`📸 ${w.media} photo${w.media === 1 ? '' : 's'} & video${w.media === 1 ? '' : 's'} shared`);
+    if (w.busiest) {
+      const d = new Date(`${w.busiest.day}T12:00:00Z`);
+      lines.push(`🔥 Chattiest day: ${d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })} (${w.busiest.n} messages)`);
+    }
+    if (!share) lines.push('Type /mywrapped share to post this in the room.');
+    return share ? { kind: 'roll', text: lines.join('\n') } : { privateReply: lines.join('\n') };
+  }
   // 🎁 /wrapped — this room's year so far (messages, top chatters, favourite reactions, busiest day)
   if (/^\/wrapped\s*$/i.test(text) && code) {
     const now = new Date();

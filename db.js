@@ -1930,6 +1930,20 @@ function pickWhoSaidMessage(code) {
 }
 
 // ---- 🎁 Room Wrapped: a year-in-review for /wrapped ----
+// Your own year: by account (all rooms) when signed in, else by name in one room.
+function getMyWrapped({ accountId, name, code }, since, until) {
+  const who = accountId ? 'account_id = ?' : 'room_code = ? AND name = ?';
+  const args = accountId ? [accountId] : [code, name];
+  const base = `FROM messages WHERE ${who} AND at >= ? AND at < ? AND COALESCE(deleted, 0) = 0`;
+  const total = db.prepare(`SELECT COUNT(*) AS n ${base}`).get(...args, since, until).n;
+  const rooms = db.prepare(`SELECT COUNT(DISTINCT room_code) AS n ${base}`).get(...args, since, until).n;
+  const media = db.prepare(`SELECT COUNT(*) AS n ${base} AND media_type IN ('image', 'video')`).get(...args, since, until).n;
+  const busiest = db.prepare(`SELECT strftime('%Y-%m-%d', at / 1000, 'unixepoch') AS day, COUNT(*) AS n ${base} GROUP BY day ORDER BY n DESC LIMIT 1`).get(...args, since, until) || null;
+  const gave = db.prepare(`SELECT emoji, COUNT(*) AS n FROM reactions WHERE name = ? AND at >= ? AND at < ? GROUP BY emoji ORDER BY n DESC LIMIT 1`).get(name, since, until) || null;
+  const got = db.prepare(`SELECT COUNT(*) AS n FROM reactions r JOIN messages m ON m.id = r.message_id WHERE m.${accountId ? 'account_id = ?' : 'room_code = ? AND m.name = ?'} AND r.at >= ? AND r.at < ?`).get(...args, since, until).n;
+  return { total, rooms, media, busiest, gave, got };
+}
+
 function getRoomWrapped(code, since, until) {
   const base = "FROM messages WHERE room_code = ? AND at >= ? AND at < ? AND COALESCE(deleted, 0) = 0";
   const total = db.prepare(`SELECT COUNT(*) AS n ${base}`).get(code, since, until).n;
@@ -3384,6 +3398,7 @@ function getAccountByStreamKey(key) {
 }
 
 module.exports = {
+  getMyWrapped,
   getRoomWrapped,
   getSanta,
   joinSanta,

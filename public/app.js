@@ -7218,6 +7218,7 @@ const FUN_SECTIONS = [
     ['🧊', 'Icebreaker', '/icebreaker', true],
     ['🤔', 'Would you rather', '/wyr', true],
     ['📊', 'Room Wrapped', '/wrapped', true],
+    ['🎁', 'My year (Wrapped)', '/mywrapped', true],
     ['🎲', 'Roll a die', '/roll', true],
     ['🪙', 'Flip a coin', '/flip', true],
   ]],
@@ -10355,7 +10356,7 @@ const WHATS_NEW = [
   ['🎁', 'Gift Catch', 'A new holiday arcade game: slide the sled to catch presents, grab golden stars and dodge the coal. Games menu → More.'],
   ['❄️', 'Let it snow', 'Santa hats on everyone’s avatars, gentle snowfall and new backgrounds (Winter night, Sunset, Galaxy, Candy…) — ☰ menu → My settings. Only you see them.'],
   ['🐣', 'Room pets', '/adopt an egg for your room — it hatches and grows as everyone chats. Keep it happy with /feed and /pat.'],
-  ['📊', 'Room Wrapped', 'Type /wrapped to see this room’s year: messages, top chatters, favourite reactions and the busiest day.'],
+  ['📊', 'Wrapped', 'Type /wrapped for this room’s year (top chatters, favourite reactions, busiest day) or /mywrapped for your own.'],
   ['🎡', 'Spin the wheel', 'Can’t decide? /wheel pizza, tacos, sushi — everyone watches it spin.'],
 ];
 // Older entries, folded under "Earlier updates".
@@ -11257,6 +11258,7 @@ const SLASH_COMMANDS = [
   ['/xmasquiz', '', 'A Christmas quiz question for the room'],
   ['/gift', '@friend', 'Send a present only they can unwrap'],
   ['/wrapped', '', 'This room’s year in review'],
+  ['/mywrapped', '', 'Your own year in review (only you see it)'],
   ['/santa', '', 'See who you’re giving to (only you)'],
   ['/newyear', '', 'How long until New Year'],
   ['/fortune', '', 'Crack a fortune cookie'],

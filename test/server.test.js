@@ -10234,3 +10234,27 @@ describe('/xmasquiz (2026-12-01)', () => {
     a.close(); b.close();
   });
 });
+
+describe('/mywrapped (2026-12-01)', () => {
+  test('is private by default and can be shared', async () => {
+    const { ws: a, code } = await joinRoom('MyWrapA');
+    const b = await joinExistingRoom('MyWrapB', code);
+    for (const t of ['one', 'two', 'three']) send(a, { type: 'message', text: t });
+    const last = await waitFor(b, (m) => m.type === 'message' && m.text === 'three');
+    send(b, { type: 'react', messageId: last.id, emoji: '🔥' });
+    await sleep(300);
+    let leaked = false;
+    const h = (d) => { const m = JSON.parse(d); if (/on Valk/.test(m.text || '')) leaked = true; };
+    b.on('message', h);
+    send(a, { type: 'message', text: '/mywrapped' });
+    const mine = await waitFor(a, (m) => m.type === 'system' && m.private && /on Valk/.test(m.text));
+    assert.match(mine.text, /💬 3 messages/);
+    assert.match(mine.text, /💖 1 reaction on your messages/);
+    await sleep(300);
+    b.off('message', h);
+    assert.equal(leaked, false, 'nobody else sees it');
+    send(a, { type: 'message', text: '/mywrapped share' });
+    assert.match((await waitFor(b, (m) => m.type === 'message' && /My \d{4} on Valk/.test(m.text))).text, /💬 3 messages/);
+    a.close(); b.close();
+  });
+});
