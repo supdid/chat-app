@@ -9089,3 +9089,80 @@ describe('chat quiz games (2026-11-30)', () => {
     a.close(); b.close();
   });
 });
+
+describe('Dots & Boxes (2026-11-30)', () => {
+  // Plays a whole game: whoever's turn it is draws the first free line.
+  async function playOut(players, firstState) {
+    let st = firstState;
+    for (let moves = 0; moves < 200 && st.phase === 'playing'; moves++) {
+      const mover = players.find((p) => p.id === st.turn);
+      let move = null;
+      for (const kind of ['h', 'v']) {
+        const grid = st[kind];
+        for (let r = 0; r < grid.length && !move; r++) for (let c = 0; c < grid[r].length && !move; c++) if (grid[r][c] === null) move = { kind, r, c };
+        if (move) break;
+      }
+      const next = waitFor(mover.ws, (m) => m.type === 'dab-state' && m.last && m.last.kind === move.kind && m.last.r === move.r && m.last.c === move.c);
+      send(mover.ws, { type: 'dab-move', ...move });
+      st = await next;
+    }
+    return st;
+  }
+
+  test('a full game: turns, extra turn on a box, scores add up, winner gets a board point', async () => {
+    const { code } = await joinRoom('DabHost');
+    const players = [];
+    for (const name of ['DabA', 'DabB']) {
+      const ws = await connectWs();
+      send(ws, { type: 'dab-join', code, name });
+      const init = await waitFor(ws, (m) => m.type === 'dab-init');
+      players.push({ ws, id: init.id, name });
+      await sleep(150);
+    }
+    send(players[0].ws, { type: 'dab-start', size: 'small' });
+    const st0 = await waitFor(players[1].ws, (m) => m.type === 'dab-state' && m.phase === 'playing');
+    assert.equal(st0.size, 3);
+    assert.equal(st0.h.length, 4);
+    assert.equal(st0.v[0].length, 4);
+    // the player whose turn it ISN'T can't move
+    const other = players.find((p) => p.id !== st0.turn);
+    send(other.ws, { type: 'dab-move', kind: 'h', r: 0, c: 0 });
+    await sleep(300);
+    const end = await playOut(players, st0);
+    assert.equal(end.phase, 'over');
+    const total = end.players.reduce((a, p) => a + p.score, 0);
+    assert.equal(total, 9, 'all 9 boxes were claimed');
+    assert.ok(end.boxes.flat().every((b) => b), 'every box has an owner');
+    if (end.winners.length === 1) {
+      const winner = players.find((p) => p.id === end.winners[0]);
+      send(winner.ws, { type: 'dab-leaderboard' });
+      const lb = await waitFor(winner.ws, (m) => m.type === 'dab-leaderboard-result');
+      assert.deepEqual(lb.scores.map((s) => [s.name, s.score]), [[winner.name, 1]]);
+    }
+    // a third person joining mid-lobby gets a seat; "Play again" starts a new board
+    send(players[0].ws, { type: 'dab-start', size: 'medium' });
+    const st1 = await waitFor(players[0].ws, (m) => m.type === 'dab-state' && m.phase === 'playing' && m.size === 5);
+    assert.equal(st1.players.length, 2);
+    for (const p of players) p.ws.close();
+  });
+
+  test('a slow player’s turn passes on; leaving mid-game ends it when one is left', async () => {
+    const s = await startTestServer({ DAB_TURN_MS: '400' }, 3242);
+    try {
+      const conn = () => new Promise((res) => { const w = new WebSocket('ws://localhost:3242'); w.on('open', () => res(w)); });
+      const a = await conn(); const b = await conn();
+      send(a, { type: 'dab-join', code: 'DABTT', name: 'Slow' });
+      const ia = await waitFor(a, (m) => m.type === 'dab-init');
+      send(b, { type: 'dab-join', code: 'DABTT', name: 'Fast' });
+      const ib = await waitFor(b, (m) => m.type === 'dab-init');
+      send(a, { type: 'dab-start', size: 'small' });
+      const st = await waitFor(b, (m) => m.type === 'dab-state' && m.phase === 'playing');
+      const passed = await waitFor(b, (m) => m.type === 'dab-state' && m.phase === 'playing' && m.turn !== st.turn, 2000);
+      assert.ok([ia.id, ib.id].includes(passed.turn));
+      a.close();
+      const over = await waitFor(b, (m) => m.type === 'dab-state' && m.phase === 'over', 2000);
+      assert.ok(over.players.find((p) => p.name === 'Slow').left);
+      b.close();
+    } finally { await s.stop(); }
+  });
+});

@@ -1,0 +1,39 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: radial-gradient(circle at 80% 0%, #2a2150 0%, #0d1424 55%) fixed; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #eef1ff; }
+.hidden { display: none !important; }
+#back-link { position: fixed; top: 0.75rem; left: 0.75rem; z-index: 30; background: rgba(8, 10, 24, 0.65); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 999px; padding: 0.45rem 0.9rem; font-size: 0.85rem; color: #eef1ff; text-decoration: none; }
+#app { max-width: 620px; margin: 0 auto; padding: 3.5rem 14px 2rem; display: flex; flex-direction: column; gap: 0.9rem; text-align: center; }
+h1 { margin: 0; font-size: 1.9rem; }
+.tagline { margin: 0; color: #a9b2d6; }
+.status { font-weight: 700; font-size: 1.05rem; min-height: 1.4em; }
+.status .timer { color: #a9b2d6; font-weight: 500; margin-left: 0.4rem; }
+.scores { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
+.score { display: flex; align-items: center; gap: 0.45rem; padding: 0.35rem 0.75rem; border-radius: 999px; background: rgba(255, 255, 255, 0.06); border: 2px solid transparent; font-weight: 600; }
+.score.turn { border-color: currentColor; box-shadow: 0 0 14px -2px currentColor; }
+.score.left { opacity: 0.45; text-decoration: line-through; }
+.score .dot { width: 0.8rem; height: 0.8rem; border-radius: 50%; background: currentColor; }
+.score .name { color: #eef1ff; }
+.score .pts { color: #eef1ff; font-variant-numeric: tabular-nums; }
+#board-wrap { background: rgba(10, 14, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 18px; padding: 10px; }
+#board { width: 100%; height: auto; max-height: min(62vh, 520px); margin: 0 auto; display: block; touch-action: manipulation; user-select: none; }
+#board .dotc { fill: #eef1ff; }
+#board .line-hit { stroke: transparent; stroke-width: 0.42; stroke-linecap: round; cursor: pointer; }
+#board .line-empty { stroke: rgba(255, 255, 255, 0.1); stroke-width: 0.08; stroke-linecap: round; pointer-events: none; }
+#board.my-turn .line-hit:hover + .line-empty, #board.my-turn .line-hit:focus-visible + .line-empty { stroke: rgba(255, 255, 255, 0.55); stroke-width: 0.14; }
+#board .line-drawn { stroke-width: 0.14; stroke-linecap: round; pointer-events: none; }
+#board .line-last { animation: pop 0.6s ease-out; }
+#board .box { opacity: 0.32; }
+#board .box-label { font-size: 0.38px; font-weight: 800; text-anchor: middle; dominant-baseline: central; fill: #fff; opacity: 0.9; pointer-events: none; }
+@keyframes pop { from { stroke-width: 0.22; } to { stroke-width: 0.14; } }
+.controls { display: flex; flex-direction: column; gap: 0.5rem; }
+.size-pick { display: flex; justify-content: center; align-items: center; gap: 0.5rem; color: #a9b2d6; }
+.size-pick select { padding: 0.4rem 0.6rem; border-radius: 8px; background: #1a2140; color: #eef1ff; border: 1px solid rgba(255,255,255,0.2); font-size: 0.95rem; }
+button.primary { padding: 0.8rem; font-size: 1rem; font-weight: 700; border: none; border-radius: 10px; color: #0b0f20; background: linear-gradient(135deg, #ffc145, #ff5c7a); cursor: pointer; }
+button.primary:disabled { opacity: 0.5; cursor: default; }
+button.secondary { padding: 0.6rem; font-size: 0.9rem; font-weight: 600; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); color: #eef1ff; cursor: pointer; }
+.panel { background: rgba(10, 14, 30, 0.85); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 14px; padding: 1rem; text-align: left; }
+.panel h2 { margin: 0 0 0.5rem; font-size: 1.05rem; }
+.list { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 0.25rem; }
+.list .pts { color: #ffc145; font-weight: 700; margin-left: 0.4rem; }
+.muted { color: #8b93b8; list-style: none; }
+.watchers { color: #8b93b8; font-size: 0.85rem; }

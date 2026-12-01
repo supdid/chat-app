@@ -5956,6 +5956,94 @@ function leaveQd(ws) {
   ws.qdRoom = null;
 }
 
+// ---- 🔲 Dots & Boxes: 2–4 players take turns drawing one line; finishing a box scores it and
+// gives you another turn. The server owns the board and checks every move. Extra people watch.
+const DAB_SIZES = { small: 3, medium: 5, large: 7 };
+const DAB_MAX_PLAYERS = 4;
+const DAB_TURN_MS = Number(process.env.DAB_TURN_MS) || 45 * 1000;
+const DAB_COLORS = ['#ff5c7a', '#3b9dff', '#34e89e', '#ffc145'];
+function dabGrid(rows, cols, v) { return Array.from({ length: rows }, () => Array(cols).fill(v)); }
+function broadcastDab(code, data) {
+  const room = rooms.get(code);
+  if (!room || !room.dab) return;
+  const payload = JSON.stringify(data);
+  for (const client of room.dab.clients.keys()) if (client.readyState === client.OPEN) client.send(payload);
+}
+function dabState(g) {
+  return {
+    type: 'dab-state', phase: g.phase, size: g.size, h: g.h, v: g.v, boxes: g.boxes, last: g.last,
+    players: g.seats.map((p) => ({ id: p.id, name: p.name, score: p.score, color: p.color, wins: p.wins, left: !!p.left })),
+    watching: [...g.clients.values()].filter((c) => !g.seats.includes(c)).map((c) => c.name),
+    turn: g.turn, turnEndsAt: g.turnEndsAt, winners: g.winners,
+  };
+}
+function dabActiveSeats(g) { return g.seats.filter((p) => !p.left); }
+function dabSetTurn(code, g, playerId) {
+  clearTimeout(g.turnTimer);
+  g.turn = playerId;
+  g.turnEndsAt = Date.now() + DAB_TURN_MS;
+  g.turnTimer = setTimeout(() => {
+    if (g.phase !== 'playing' || g.turn !== playerId) return;
+    dabNextTurn(code, g); // ran out of time: the turn passes on
+    broadcastDab(code, dabState(g));
+  }, DAB_TURN_MS);
+}
+function dabNextTurn(code, g) {
+  const active = dabActiveSeats(g);
+  if (!active.length) return;
+  const order = g.seats.filter((p) => !p.left);
+  const i = order.findIndex((p) => p.id === g.turn);
+  dabSetTurn(code, g, order[(i + 1) % order.length].id);
+}
+function dabFinish(code, g) {
+  clearTimeout(g.turnTimer);
+  g.phase = 'over';
+  g.turn = null;
+  const active = dabActiveSeats(g);
+  const best = Math.max(...active.map((p) => p.score));
+  g.winners = active.filter((p) => p.score === best).map((p) => p.id);
+  for (const p of active) {
+    if (g.winners.includes(p.id) && g.winners.length === 1 && g.seats.length >= 2) {
+      p.wins += 1;
+      db.addLeaderboardPoint(code, 'dots', p.name, p.accountId);
+    }
+  }
+}
+// Did drawing this line complete any boxes? Marks them for `owner` and returns how many.
+function dabClaimBoxes(g, kind, r, c, owner) {
+  const n = g.size;
+  const full = (br, bc) => br >= 0 && bc >= 0 && br < n && bc < n
+    && g.h[br][bc] && g.h[br + 1][bc] && g.v[br][bc] && g.v[br][bc + 1] && g.boxes[br][bc] == null;
+  const cand = kind === 'h' ? [[r - 1, c], [r, c]] : [[r, c - 1], [r, c]];
+  let made = 0;
+  for (const [br, bc] of cand) if (full(br, bc)) { g.boxes[br][bc] = owner; made++; }
+  return made;
+}
+function leaveDab(ws) {
+  const code = ws.dabRoom;
+  if (!code) return;
+  const room = rooms.get(code);
+  const g = room && room.dab;
+  if (g) {
+    const me = g.clients.get(ws);
+    g.clients.delete(ws);
+    if (me) {
+      clearRoomActivity(code, me.name);
+      if (g.phase === 'lobby') g.seats = g.seats.filter((p) => p !== me);
+      else if (g.seats.includes(me)) {
+        me.left = true;
+        if (g.phase === 'playing') {
+          if (dabActiveSeats(g).length < 2) dabFinish(code, g);
+          else if (g.turn === me.id) dabNextTurn(code, g);
+        }
+      }
+    }
+    if (g.clients.size === 0) { clearTimeout(g.turnTimer); delete room.dab; }
+    else broadcastDab(code, dabState(g));
+  }
+  ws.dabRoom = null;
+}
+
 // ---- Type Race: everyone types the same passage; live progress, server-timed WPM. ----
 const TR_PASSAGES = [
   'The quick brown fox jumps over the lazy dog while the sleepy cat watches from a sunny window.',
@@ -8466,6 +8554,83 @@ wss.on('connection', (ws, req) => {
     }
 
     if (msg.type === 'qd-leave') { leaveQd(ws); return; }
+
+    if (msg.type === 'dab-join') {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = String(msg.code || '').toUpperCase().trim();
+      const name = String(msg.name || 'Player').slice(0, 30).trim() || 'Player';
+      if (!code) return;
+      if (db.isBannedFromRoom(code, ws.accountId || null, name)) { send(ws, { type: 'dab-join-error', message: "You've been banned from this room" }); return; }
+      if (ws.dabRoom === code) return;
+      if (ws.dabRoom) leaveDab(ws);
+      const room = getOrCreateRoom(code);
+      if (!room.dab) room.dab = { clients: new Map(), seats: [], phase: 'lobby', size: 5, h: [], v: [], boxes: [], turn: null, turnEndsAt: 0, turnTimer: null, last: null, winners: [] };
+      const g = room.dab;
+      if (g.clients.size >= MAX_GAME_PLAYERS) { send(ws, { type: 'dab-full' }); return; }
+      const me = { id: crypto.randomUUID(), name, score: 0, wins: 0, color: null, accountId: ws.scoreAccountId || null };
+      ws.dabRoom = code;
+      g.clients.set(ws, me);
+      // Before a game starts (or after one ends) you get a seat; mid-game you watch until the next.
+      if (g.phase !== 'playing' && g.seats.length < DAB_MAX_PLAYERS) g.seats.push(me);
+      send(ws, { type: 'dab-init', id: me.id });
+      broadcastDab(code, dabState(g));
+      setRoomActivity(code, name, 'dab');
+      return;
+    }
+
+    if (msg.type === 'dab-start' && ws.dabRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = ws.dabRoom;
+      const g = rooms.get(code) && rooms.get(code).dab;
+      if (!g || g.phase === 'playing') return;
+      const me = g.clients.get(ws);
+      // A new game: everyone still here (up to 4) gets a seat, in the order they arrived.
+      g.seats = [...g.clients.values()].filter((p) => g.seats.includes(p) && !p.left);
+      for (const p of g.clients.values()) if (!g.seats.includes(p) && g.seats.length < DAB_MAX_PLAYERS) g.seats.push(p);
+      if (!g.seats.includes(me)) { send(ws, { type: 'dab-error', message: 'The game is full (4 players) — you can watch this one.' }); return; }
+      if (g.seats.length < 2) { send(ws, { type: 'dab-error', message: 'You need at least 2 players — invite someone!' }); return; }
+      const n = DAB_SIZES[msg.size] || 5;
+      g.size = n;
+      g.h = dabGrid(n + 1, n, null);
+      g.v = dabGrid(n, n + 1, null);
+      g.boxes = dabGrid(n, n, null);
+      g.last = null;
+      g.winners = [];
+      g.phase = 'playing';
+      g.seats.forEach((p, i) => { p.score = 0; p.left = false; p.color = DAB_COLORS[i]; });
+      dabSetTurn(code, g, g.seats[crypto.randomInt(g.seats.length)].id);
+      broadcastDab(code, dabState(g));
+      return;
+    }
+
+    if (msg.type === 'dab-move' && ws.dabRoom) {
+      const code = ws.dabRoom;
+      const g = rooms.get(code) && rooms.get(code).dab;
+      const me = g && g.clients.get(ws);
+      if (!g || !me || g.phase !== 'playing' || g.turn !== me.id) return;
+      const kind = msg.kind === 'v' ? 'v' : msg.kind === 'h' ? 'h' : null;
+      const r = Number(msg.r);
+      const c = Number(msg.c);
+      const grid = kind === 'h' ? g.h : kind === 'v' ? g.v : null;
+      if (!grid || !Number.isInteger(r) || !Number.isInteger(c) || !grid[r] || grid[r][c] !== null) return;
+      grid[r][c] = me.id;
+      g.last = { kind, r, c, by: me.id };
+      const made = dabClaimBoxes(g, kind, r, c, me.id);
+      me.score += made;
+      if (g.boxes.every((row) => row.every((b) => b != null))) dabFinish(code, g);
+      else if (made) dabSetTurn(code, g, me.id); // finished a box: go again
+      else dabNextTurn(code, g);
+      broadcastDab(code, dabState(g));
+      return;
+    }
+
+    if (msg.type === 'dab-leaderboard' && ws.dabRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      send(ws, { type: 'dab-leaderboard-result', scores: db.getLeaderboard(ws.dabRoom, 'dots', 10) });
+      return;
+    }
+
+    if (msg.type === 'dab-leave') { leaveDab(ws); return; }
 
     if (msg.type === 'tr-join') {
       if (isWsMsgRateLimited(ws)) return;
@@ -11290,6 +11455,7 @@ wss.on('connection', (ws, req) => {
     if (ws.wgRoom) leaveWg(ws);
     if (ws.trRoom) leaveTr(ws);
     if (ws.qdRoom) leaveQd(ws);
+    if (ws.dabRoom) leaveDab(ws);
     if (ws.arcadeRoom && ws.arcadeName) clearRoomActivity(ws.arcadeRoom, ws.arcadeName);
     // Only end the stream if this closing socket is the one actually on file — see the identity
     // guard added to scorpture-go-live/scorpture-end-live above; without it, a stale tab that had
@@ -11394,7 +11560,7 @@ const INVITE_GAMES = {
   fighterplane: ['fighterplane.html', '🛩️ Fighter Plane'], geometrywave: ['geometrywave.html', '🔺 Geometry Wave'],
   stickfighter: ['stickfighter.html', '🥊 Stick Fighter'], whiteboard: ['whiteboard.html', '🖌️ Whiteboard'], hello: ['hello.html', '👋 Hello'],
   minesweeper: ['minesweeper.html', '💣 Minesweeper'], memory: ['memory.html', '🧠 Memory Match'],
-  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'],
+  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'],
 };
 const ROOM_ACCENTS = ['sunset', 'grape', 'candy', 'fire', 'ocean', 'gold', 'forest', 'mono'];
 const SCHEDULE_MAX_AHEAD_MS = 30 * 24 * 60 * 60 * 1000;
@@ -11545,6 +11711,9 @@ function isRoomFullyEmpty(room) {
   if (room.ch && room.ch.players && room.ch.players.size > 0) return false;
   if (room.hm && room.hm.players && room.hm.players.size > 0) return false;
   if (room.wg && room.wg.players && room.wg.players.size > 0) return false;
+  if (room.qd && room.qd.players && room.qd.players.size > 0) return false;
+  if (room.tr && room.tr.players && room.tr.players.size > 0) return false;
+  if (room.dab && room.dab.clients && room.dab.clients.size > 0) return false;
   return true;
 }
 setInterval(() => {

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Dots & Boxes</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="dots.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0d1424">
+</head>
+<body>
+  <a id="back-link" href="index.html">&larr; Back to chat</a>
+  <main id="app">
+    <h1>🔲 Dots &amp; Boxes</h1>
+    <p class="tagline">Take turns drawing a line. Close a box to claim it — and you go again! Most boxes wins.</p>
+    <div id="status" class="status" aria-live="polite">Connecting…</div>
+    <div id="scores" class="scores"></div>
+    <div id="board-wrap"><svg id="board" role="img" aria-label="Dots and boxes board"></svg></div>
+    <div id="lobby" class="controls">
+      <label class="size-pick">Board size
+        <select id="size-select">
+          <option value="small">Small (3×3)</option>
+          <option value="medium" selected>Medium (5×5)</option>
+          <option value="large">Large (7×7)</option>
+        </select>
+      </label>
+      <button id="start-btn" class="primary" type="button">Start game</button>
+      <button id="invite-btn" class="secondary" type="button">📣 Invite the chat room</button>
+    </div>
+    <section class="panel">
+      <h2>🏆 Most wins in this room</h2>
+      <ol id="leaderboard" class="list"><li class="muted">Loading…</li></ol>
+    </section>
+  </main>
+  <script src="error-report.js"></script>
+  <script src="dots.js"></script>
+  <script src="update-prompt.js"></script>
+</body>
+</html>
