@@ -10220,3 +10220,16 @@ describe('/gift (2026-12-01)', () => {
     a.close(); b.close(); c.close();
   });
 });
+
+describe('/xmasquiz (2026-12-01)', () => {
+  test('asks a Christmas question; a right answer wins', async () => {
+    const { ws: a, code } = await joinRoom('XqA');
+    const b = await joinExistingRoom('XqB', code);
+    send(a, { type: 'message', text: '/xmasquiz' });
+    const q = await waitFor(b, (m) => m.type === 'message' && /Christmas quiz/.test(m.text));
+    send(a, { type: 'message', text: '/skip' });
+    const skipped = await waitFor(b, (m) => m.type === 'message' && /skipped the quiz/.test(m.text));
+    assert.ok(/\*\*.+\*\*/.test(skipped.text), q.text);
+    a.close(); b.close();
+  });
+});

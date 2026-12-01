@@ -7708,6 +7708,34 @@ const FLAG_QUIZ = [
   ['🇰🇪', ['kenya']], ['🇲🇦', ['morocco']], ['🇸🇦', ['saudi arabia']], ['🇮🇱', ['israel']], ['🇦🇪', ['united arab emirates', 'uae']],
   ['🇷🇺', ['russia']], ['🇮🇸', ['iceland']], ['🇨🇺', ['cuba']], ['🇯🇴', ['jordan']], ['🇬🇭', ['ghana']], ['🇪🇹', ['ethiopia']],
 ];
+// 🎄 /xmasquiz: [question, accepted answers (first = shown)]
+const XMAS_QUIZ = [
+  ['What colour is Rudolph’s nose?', ['red']],
+  ['How many reindeer pull Santa’s sleigh (not counting Rudolph)?', ['8', 'eight']],
+  ['What do you call a snowman’s nose? (usually!)', ['carrot', 'a carrot']],
+  ['Which month is Christmas in?', ['december', 'dec']],
+  ['What is the date of Christmas Day? (just the number)', ['25', '25th', 'twenty five', 'twenty-fifth']],
+  ['What do people hang by the fireplace for Santa to fill?', ['stockings', 'stocking', 'socks']],
+  ['Who helps Santa make toys in his workshop?', ['elves', 'elf', 'the elves']],
+  ['Where does Santa live?', ['north pole', 'the north pole']],
+  ['What is frozen rain called when it falls as soft white flakes?', ['snow']],
+  ['Which reindeer has a name that sounds like lightning in German: Donner or Blitzen?', ['blitzen']],
+  ['What kind of tree do people decorate at Christmas?', ['fir', 'pine', 'evergreen', 'christmas tree', 'spruce', 'fir tree', 'pine tree']],
+  ['What sweet striped treat is shaped like a hook?', ['candy cane', 'candycane', 'candy canes']],
+  ['What do you call a house made of cookies and icing?', ['gingerbread house', 'gingerbread']],
+  ['What plant do people kiss under?', ['mistletoe']],
+  ['In “Frosty the Snowman”, what magic thing brings Frosty to life?', ['hat', 'a hat', 'top hat', 'silk hat', 'old silk hat']],
+  ['What goes on top of a Christmas tree? (one of the two usual things)', ['star', 'angel', 'a star', 'an angel']],
+  ['Do wild penguins live near the North Pole or the South Pole?', ['south pole', 'south', 'the south pole']],
+  ['What do you leave out for Santa to eat?', ['cookies', 'cookie', 'mince pies', 'mince pie', 'milk and cookies', 'cookies and milk']],
+  ['What is the name of the day before Christmas Day?', ['christmas eve']],
+  ['What is the day after Christmas called in the UK?', ['boxing day']],
+  ['How many days of Christmas are there in the song?', ['12', 'twelve']],
+  ['In the song, what did my true love give to me on the first day of Christmas? (the bird)', ['partridge', 'a partridge', 'partridge in a pear tree']],
+  ['What shape is every snowflake? (how many sides)', ['6', 'six', 'hexagon', 'six sided', '6 sided']],
+  ['What is a baby reindeer called?', ['calf', 'a calf']],
+  ['What do Santa’s reindeer pull?', ['sleigh', 'a sleigh', 'sled', 'a sled']],
+];
 const CAPITAL_QUIZ = [
   ['France', ['paris']], ['Japan', ['tokyo']], ['Italy', ['rome']], ['Spain', ['madrid']], ['Germany', ['berlin']],
   ['the United Kingdom', ['london']], ['Canada', ['ottawa']], ['Australia', ['canberra']], ['the USA', ['washington dc', 'washington', 'dc']],
@@ -7764,6 +7792,11 @@ function startChatQuiz(code, room, type) {
     const shown = answers[0].replace(/\b\w/g, (c) => c.toUpperCase());
     q = { type, answers, reveal: shown, text: `🏳️ Flag quiz — which country is this? ${flag}`,
       hint: `💡 Hint: it starts with **${shown[0]}** and has ${answers[0].replace(/ /g, '').length} letters.` };
+  } else if (type === 'xmas') {
+    const [question, answers] = XMAS_QUIZ[crypto.randomInt(XMAS_QUIZ.length)];
+    const shown = answers[0].replace(/\b\w/g, (c) => c.toUpperCase());
+    q = { type, answers, reveal: shown, text: `🎄 Christmas quiz — ${question}`,
+      hint: `💡 Hint: it starts with **${shown[0]}**.` };
   } else if (type === 'capital') {
     const [country, answers] = CAPITAL_QUIZ[crypto.randomInt(CAPITAL_QUIZ.length)];
     const shown = answers[0].replace(/\b\w/g, (c) => c.toUpperCase());
@@ -7789,7 +7822,7 @@ function startChatQuiz(code, room, type) {
 // Returns a command result for /scramble, /mathrace, /emojiquiz, /skip, or null.
 function chatQuizCommand(text, room, code) {
   if (!room || !code) return null;
-  const m = text.match(/^\/(scramble|mathrace|math|emojiquiz|flagquiz|flags|capitals|capital|whosaid|skip)\s*$/i);
+  const m = text.match(/^\/(scramble|mathrace|math|emojiquiz|flagquiz|flags|capitals|capital|whosaid|xmasquiz|christmasquiz|skip)\s*$/i);
   if (!m) return null;
   const cmd = m[1].toLowerCase();
   if (cmd === 'skip') {
@@ -7801,7 +7834,8 @@ function chatQuizCommand(text, room, code) {
   }
   if (room.chatQuiz) return { kind: 'roll', text: `🧠 A quiz is already going! ${room.chatQuiz.text.replace(/ — first.*$| First correct.*$/, '')} (or /skip)` };
   const type = cmd === 'scramble' ? 'scramble' : cmd === 'emojiquiz' ? 'emoji' : cmd === 'whosaid' ? 'whosaid'
-    : (cmd === 'flagquiz' || cmd === 'flags') ? 'flag' : (cmd === 'capitals' || cmd === 'capital') ? 'capital' : 'math';
+    : (cmd === 'flagquiz' || cmd === 'flags') ? 'flag' : (cmd === 'capitals' || cmd === 'capital') ? 'capital'
+    : (cmd === 'xmasquiz' || cmd === 'christmasquiz') ? 'xmas' : 'math';
   const q = startChatQuiz(code, room, type);
   if (!q) return { kind: 'roll', text: '🗣️ Not enough chat here yet for “Who said it?” — talk a bit more and try again!' };
   return { kind: 'roll', text: q.text };

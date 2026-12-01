@@ -7195,6 +7195,7 @@ const FUN_ITEMS = [
   ['📅', 'Valk Daily', '/daily', true],
   ['🎄', 'Advent calendar', '/advent', true],
   ['☃️', 'Snowball!', '/snowball', true],
+  ['🎄', 'Christmas quiz', '/xmasquiz', true],
   ['🎁', 'Leave a present', '/gift', true],
   ['🎁', 'Room Wrapped', '/wrapped', true],
   ['🧊', 'Icebreaker', '/icebreaker', true],
@@ -10310,7 +10311,7 @@ function flushOutbox(code) {
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
 const WHATS_NEW_VERSION = '2026-12-01';
 const WHATS_NEW = [
-  ['🎄', 'The holiday update', 'Open a door a day in the 🎄 Advent calendar (/advent), start a 🎅 Secret Santa (/santa join, then the host types /santa draw — add a /santa wish), send a present only your friend can unwrap (/gift @friend), throw a /snowball, and count down with /christmas.'],
+  ['🎄', 'The holiday update', 'Open a door a day in the 🎄 Advent calendar (/advent), start a 🎅 Secret Santa (/santa join, then the host types /santa draw — add a /santa wish), send a present only your friend can unwrap (/gift @friend), throw a /snowball, try the /xmasquiz, and count down with /christmas.'],
   ['🎁', 'Gift Catch', 'A new holiday arcade game: slide the sled to catch presents, grab golden stars and dodge the coal. Games menu → More.'],
   ['❄️', 'Let it snow', 'Santa hats on everyone’s avatars, gentle snowfall and new backgrounds (Winter night, Sunset, Galaxy, Candy…) — ☰ menu → My settings. Only you see them.'],
   ['🐣', 'Room pets', '/adopt an egg for your room — it hatches and grows as everyone chats. Keep it happy with /feed and /pat.'],
@@ -11152,6 +11153,7 @@ const SLASH_COMMANDS = [
   ['/santa', 'wish a puppy plushie', 'Tell your Secret Santa what you’d like'],
   ['/santa', 'draw', 'Draw Secret Santa names (host)'],
   ['/snowball', '@friend', 'Throw a snowball!'],
+  ['/xmasquiz', '', 'A Christmas quiz question for the room'],
   ['/gift', '@friend', 'Send a present only they can unwrap'],
   ['/wrapped', '', 'This room’s year in review'],
   ['/santa', '', 'See who you’re giving to (only you)'],
