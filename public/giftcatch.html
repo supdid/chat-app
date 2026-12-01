@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Gift Catch</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="stack.css">
+<link rel="stylesheet" href="giftcatch.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0a1428">
+</head>
+<body>
+  <a id="back-link" href="index.html">&larr; Back to chat</a>
+  <canvas id="scene" aria-label="Gift Catch game"></canvas>
+  <div id="hud"><div id="score">0</div><div id="combo"></div><div id="lives" aria-label="Lives"></div></div>
+  <div id="overlay" class="overlay">
+    <h1>🎁 Gift Catch</h1>
+    <p id="overlay-text">Slide the sled (drag, or use ← →) to catch the falling presents.<br>Golden stars are worth 5 — but dodge the coal! 3 coal hits and it's over.</p>
+    <button id="play-btn" class="primary" type="button">Play</button>
+    <div class="panel">
+      <h2>🏆 Best catchers in this room</h2>
+      <ol id="leaderboard" class="list"><li class="muted">Loading…</li></ol>
+    </div>
+    <button id="invite-btn" class="secondary" type="button">📣 Challenge the chat room</button>
+  </div>
+  <script src="error-report.js"></script>
+  <script src="giftcatch.js"></script>
+  <script src="update-prompt.js"></script>
+</body>
+</html>
