@@ -9475,3 +9475,47 @@ describe('Battleship (2026-11-30)', () => {
     watcher.close();
   });
 });
+
+describe('Who said it? + fortune/rate/compliment (2026-11-30)', () => {
+  test('/whosaid asks about a real room message; answering with the name wins; small fun commands', async () => {
+    const s = await startTestServer({ WHOSAID_MIN_AGE_MS: '0' }, 3245);
+    try {
+      const conn = () => new Promise((res) => { const w = new WebSocket('ws://localhost:3245'); w.on('open', () => res(w)); });
+      const join = async (name, code) => {
+        const w = await conn();
+        send(w, { type: 'join-server', username: name });
+        await waitFor(w, (m) => m.type === 'joined-server');
+        send(w, { type: code ? 'join-room' : 'create-room', code });
+        const r = await waitFor(w, (m) => m.type === 'joined-room');
+        return { w, code: r.code };
+      };
+      const { w: a, code } = await join('Pippa');
+      // not enough people talking yet
+      send(a, { type: 'message', text: 'only me talking in here so far' });
+      await sleep(200);
+      send(a, { type: 'message', text: '/whosaid' });
+      assert.match((await waitFor(a, (m) => m.type === 'message' && /Not enough chat/.test(m.text))).text, /talk a bit more/);
+      const { w: b } = await join('Quentin', code);
+      send(b, { type: 'message', text: 'I think penguins are the best birds' });
+      await sleep(300);
+      send(b, { type: 'message', text: '/whosaid' });
+      const q = await waitFor(a, (m) => m.type === 'message' && /Who said this/.test(m.text));
+      const quoted = q.text.match(/“(.+)”/)[1];
+      const author = quoted === 'I think penguins are the best birds' ? 'Quentin' : 'Pippa';
+      assert.ok(['I think penguins are the best birds', 'only me talking in here so far'].includes(quoted), quoted);
+      await sleep(300);
+      send(a, { type: 'message', text: author.toLowerCase() });
+      const win = await waitFor(b, (m) => m.type === 'system' && m.quizWinner);
+      assert.equal(win.quizWinner, 'Pippa');
+      await sleep(300);
+      const c = (await join('Rory', code)).w;
+      send(c, { type: 'message', text: '/fortune' });
+      assert.match((await waitFor(a, (m) => m.type === 'message' && m.kind === 'roll' && /fortune cookie/.test(m.text))).text, /“.+”/);
+      send(c, { type: 'message', text: '/rate pineapple pizza' });
+      assert.match((await waitFor(a, (m) => m.type === 'message' && /Valk rates/.test(m.text))).text, /“pineapple pizza” a (10|\d)\/10/);
+      send(c, { type: 'message', text: '/compliment @Pippa' });
+      assert.match((await waitFor(a, (m) => m.type === 'message' && /💐/.test(m.text))).text, /^💐 to Pippa: /);
+      a.close(); b.close(); c.close();
+    } finally { await s.stop(); }
+  });
+});

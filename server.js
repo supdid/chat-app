@@ -6758,6 +6758,26 @@ function numberGameCommand(text, room) {
   return { kind: 'roll', text: `🎯 guessed ${n} — ${n < game.secret ? 'higher ⬆️' : 'lower ⬇️'} (it's ${game.lo}–${game.hi})` };
 }
 
+const FORTUNES = [
+  'Something fun is coming your way this week.', 'A good friend will make you laugh today.', 'Your next idea will be a great one.',
+  'Today is a lucky day to try something new.', 'Someone in this room thinks you are awesome.', 'You will find something you lost.',
+  'Adventure is waiting — say yes to it.', 'A small kindness from you will mean a lot to someone.', 'Your hard work is about to pay off.',
+  'You will soon learn a really cool fact.', 'Snacks are in your near future.', 'A surprise message will make you smile.',
+  'You are braver than you think.', 'Good things come to those who keep trying.', 'You will win your next game (probably).',
+  'The best is yet to come.', 'Your laugh is contagious — use it often.', 'A new friendship is just around the corner.',
+  'You will be asked for your advice, and it will be good.', 'Today is a great day to be creative.', 'Lucky numbers: 7, 13, 21, 42.',
+  'Patience now, celebration later.', 'You will discover a new favourite song.', 'The answer you need is closer than you think.',
+  'Someone is proud of you right now.', 'A great story will start with you saying “hey, watch this”.',
+];
+const COMPLIMENTS = [
+  'you make this chat 10× more fun.', 'your ideas are always interesting.', 'you have great taste in memes.',
+  'you are a really good friend.', 'your laugh would make anyone smile.', 'you are way smarter than you give yourself credit for.',
+  'you make people feel welcome.', 'you are the main character today.', 'you have the best energy.', 'you are a legend, honestly.',
+  'you always know how to cheer people up.', 'you are super creative.', 'you are brave and kind — a great combo.',
+  'your vibe is immaculate.', 'you are someone people can count on.', 'you make hard things look easy.',
+  'the room is better when you’re here.', 'you are a genius in disguise.', 'you have a great sense of humour.', 'you are awesome, plain and simple.',
+];
+
 // 🧠 Chat quizzes (/scramble, /mathrace, /emojiquiz): Valk posts a puzzle and the first person
 // to type the answer as a normal message wins a point on the room's 'chatquiz' leaderboard.
 // One puzzle per room at a time, kept in memory (room.chatQuiz); a hint comes after 30s and the
@@ -6849,7 +6869,7 @@ function quizSystem(code, text, extra = {}) {
   broadcastRoom(code, { type: 'system', text, at: Date.now(), quiz: true, ...extra });
 }
 function startChatQuiz(code, room, type) {
-  let q;
+  let q = null;
   if (type === 'scramble') {
     const word = SCRAMBLE_WORDS[crypto.randomInt(SCRAMBLE_WORDS.length)];
     q = { type, answers: [word], reveal: word.toUpperCase(),
@@ -6859,6 +6879,11 @@ function startChatQuiz(code, room, type) {
     const m = makeMathQuestion();
     q = { type, answers: [m.answer], reveal: m.answer, text: `➗ Math race: what is **${m.prompt}**? First correct answer wins!`,
       hint: `💡 Hint: the answer has ${m.answer.length} digit${m.answer.length === 1 ? '' : 's'} and ends in ${m.answer.slice(-1)}.` };
+  } else if (type === 'whosaid') {
+    const pick = db.pickWhoSaidMessage(code);
+    if (!pick) return null;
+    q = { type, answers: [pick.name], reveal: pick.name, text: `🗣️ Who said this in here? “${pick.text}” — type their name!`,
+      hint: `💡 Hint: their name starts with **${pick.name[0].toUpperCase()}**.` };
   } else if (type === 'flag') {
     const [flag, answers] = FLAG_QUIZ[crypto.randomInt(FLAG_QUIZ.length)];
     const shown = answers[0].replace(/\b\w/g, (c) => c.toUpperCase());
@@ -6874,6 +6899,7 @@ function startChatQuiz(code, room, type) {
     q = { type, answers, reveal: answers[0], text: `🧩 Emoji quiz — guess ${what}: ${emoji}`,
       hint: `💡 Hint: it starts with **${answers[0][0].toUpperCase()}** (${answers[0].replace(/[a-z0-9]/gi, '_').replace(/_/g, '_ ').trim()})` };
   }
+  if (!q) return null;
   q.answersNorm = q.answers.map(quizNorm);
   q.startedAt = Date.now();
   q.hintTimer = setTimeout(() => { if (room.chatQuiz === q) quizSystem(code, q.hint); }, QUIZ_HINT_MS);
@@ -6888,7 +6914,7 @@ function startChatQuiz(code, room, type) {
 // Returns a command result for /scramble, /mathrace, /emojiquiz, /skip, or null.
 function chatQuizCommand(text, room, code) {
   if (!room || !code) return null;
-  const m = text.match(/^\/(scramble|mathrace|math|emojiquiz|flagquiz|flags|capitals|capital|skip)\s*$/i);
+  const m = text.match(/^\/(scramble|mathrace|math|emojiquiz|flagquiz|flags|capitals|capital|whosaid|skip)\s*$/i);
   if (!m) return null;
   const cmd = m[1].toLowerCase();
   if (cmd === 'skip') {
@@ -6899,9 +6925,10 @@ function chatQuizCommand(text, room, code) {
     return { kind: 'roll', text: `🧠 skipped the quiz — the answer was **${q.reveal}**` };
   }
   if (room.chatQuiz) return { kind: 'roll', text: `🧠 A quiz is already going! ${room.chatQuiz.text.replace(/ — first.*$| First correct.*$/, '')} (or /skip)` };
-  const type = cmd === 'scramble' ? 'scramble' : cmd === 'emojiquiz' ? 'emoji'
+  const type = cmd === 'scramble' ? 'scramble' : cmd === 'emojiquiz' ? 'emoji' : cmd === 'whosaid' ? 'whosaid'
     : (cmd === 'flagquiz' || cmd === 'flags') ? 'flag' : (cmd === 'capitals' || cmd === 'capital') ? 'capital' : 'math';
   const q = startChatQuiz(code, room, type);
+  if (!q) return { kind: 'roll', text: '🗣️ Not enough chat here yet for “Who said it?” — talk a bit more and try again!' };
   return { kind: 'roll', text: q.text };
 }
 // Called for every normal chat message: did it answer the room's quiz?
@@ -6930,6 +6957,19 @@ function resolveServerCommand(text, room = null, code = null) {
     return { kind: 'roll', text: count === 1 ? `🎲 rolled a d${sides}: ${total}` : `🎲 rolled ${count}d${sides}: ${rolls.join(' + ')} = ${total}` };
   }
   if (/^\/flip\s*$/i.test(text)) return { kind: 'roll', text: `🪙 flipped a coin: ${crypto.randomInt(2) ? 'Heads' : 'Tails'}` };
+  if (/^\/fortune\s*$/i.test(text)) return { kind: 'roll', text: `🥠 cracked a fortune cookie: “${FORTUNES[crypto.randomInt(FORTUNES.length)]}”` };
+  const rate = text.match(/^\/rate\s+(.{1,80})$/is);
+  if (rate) {
+    const n = crypto.randomInt(0, 11);
+    const face = n >= 9 ? '🤩' : n >= 7 ? '😄' : n >= 5 ? '🙂' : n >= 3 ? '😐' : '😬';
+    return { kind: 'roll', text: `⭐ Valk rates “${rate[1].trim()}” a ${n}/10 ${face}` };
+  }
+  const comp = text.match(/^\/compliment(?:\s+@?(.{1,30}))?\s*$/i);
+  if (comp) {
+    const who = comp[1] ? comp[1].trim() : null;
+    const line = COMPLIMENTS[crypto.randomInt(COMPLIMENTS.length)];
+    return { kind: 'roll', text: who ? `💐 to ${who}: ${line}` : `💐 ${line}` };
+  }
   const ball = text.match(/^\/8ball\s+(.+)$/is);
   if (ball) return { kind: 'roll', text: `🎱 asked: "${ball[1].trim().slice(0, 300)}" — ${EIGHT_BALL[crypto.randomInt(EIGHT_BALL.length)]}` };
   const pick = text.match(/^\/pick\s+(.+)$/is);

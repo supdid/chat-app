@@ -7131,6 +7131,8 @@ const FUN_ITEMS = [
   ['🧩', 'Emoji quiz', '/emojiquiz', true],
   ['🏳️', 'Flag quiz', '/flagquiz', true],
   ['🏛️', 'Capitals quiz', '/capitals', true],
+  ['🗣️', 'Who said it?', '/whosaid', true],
+  ['🥠', 'Fortune cookie', '/fortune', true],
   ['🧊', 'Icebreaker', '/icebreaker', true],
   ['🤔', 'Would you rather', '/wyr', true],
   ['🎲', 'Roll a die', '/roll', true],
@@ -10064,6 +10066,7 @@ function flushOutbox(code) {
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
 const WHATS_NEW_VERSION = '2026-11-30';
 const WHATS_NEW = [
+  ['🗣️', 'Who said it?', '/whosaid — Valk picks an old message from this room and everyone guesses who said it. Plus /fortune 🥠, /rate anything ⭐ and /compliment @friend 💐'],
   ['🚢', 'Battleship', 'New 2-player game: shuffle your fleet, then take turns firing at each other’s waters. Sink all 5 ships to win! /play battleship'],
   ['📝', 'Room notes', 'Every room now has a shared notepad (☰ menu → Room notes) for plans, rules and lists. If two people edit at once, nobody’s changes get lost.'],
   ['⚫', 'Reversi', 'New 2-player board game: trap your opponent’s discs to flip them to your colour. Legal moves glow on your turn. /play reversi'],
@@ -10878,6 +10881,10 @@ const SLASH_COMMANDS = [
   ['/emojiquiz', '', 'Guess the movie/game/word from emojis'],
   ['/flagquiz', '', 'Which country is this flag?'],
   ['/capitals', '', 'Name the capital city'],
+  ['/whosaid', '', 'Guess who said an old message from this room'],
+  ['/fortune', '', 'Crack a fortune cookie'],
+  ['/rate', 'pineapple pizza', 'Valk rates anything out of 10'],
+  ['/compliment', '@friend', 'Send someone a nice compliment'],
   ['/skip', '', 'Give up on the current quiz (shows the answer)'],
   ['/guess', '50', 'Guess in the number game'],
   ['/wyr', '', 'Random "Would you rather…" poll'],

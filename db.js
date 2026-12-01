@@ -1888,6 +1888,17 @@ function addLeaderboardPoint(code, game, name, accountId = null) {
   return next;
 }
 
+// 🗣️ /whosaid: a random ordinary text message from this room (not deleted, not a command/poll/
+// media, older than a minute), only if at least 2 different people have talked here.
+function pickWhoSaidMessage(code) {
+  const authors = db.prepare(`SELECT COUNT(DISTINCT name) AS n FROM messages WHERE room_code = ? AND deleted = 0
+    AND (kind IS NULL OR kind = '') AND media_type IS NULL`).get(code).n;
+  if (authors < 2) return null;
+  return db.prepare(`SELECT name, text FROM messages WHERE room_code = ? AND deleted = 0 AND (kind IS NULL OR kind = '')
+    AND media_type IS NULL AND text NOT LIKE '/%' AND length(text) BETWEEN 12 AND 160 AND at < ?
+    ORDER BY RANDOM() LIMIT 1`).get(code, Date.now() - (process.env.WHOSAID_MIN_AGE_MS != null ? Number(process.env.WHOSAID_MIN_AGE_MS) : 60 * 1000)) || null;
+}
+
 // ---- 📝 Room notes ----
 function getRoomNotes(code) {
   const row = db.prepare('SELECT text, updated_at, updated_by, version FROM room_notes WHERE room_code = ?').get(code);
@@ -3299,6 +3310,7 @@ function getAccountByStreamKey(key) {
 }
 
 module.exports = {
+  pickWhoSaidMessage,
   getRoomNotes,
   saveRoomNotes,
   addLeaderboardPoint,
