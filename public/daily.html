@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Valk Daily</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="daily.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1b1033">
+</head>
+<body>
+  <a id="back-link" href="index.html">&larr; Back to chat</a>
+  <main id="app">
+    <h1 id="title">📅 Valk Daily</h1>
+    <p class="tagline">Three quick puzzles — the same for everyone today. How fast can you do them?</p>
+    <div class="topline"><span id="progress"></span><span id="timer">0:00</span></div>
+    <section id="puzzle" class="card hidden" aria-live="polite">
+      <div id="p-title" class="p-title"></div>
+      <div id="p-prompt" class="p-prompt"></div>
+      <div id="p-hint" class="p-hint"></div>
+      <form id="answer-form" autocomplete="off">
+        <input id="answer" type="text" maxlength="40" placeholder="Type your answer" aria-label="Your answer" enterkeyhint="go">
+        <button type="submit" class="primary">Go</button>
+      </form>
+      <div class="row">
+        <span id="tries" class="muted"></span>
+        <button id="skip-btn" type="button" class="link-btn">Skip this one</button>
+      </div>
+    </section>
+    <section id="done" class="card hidden">
+      <div class="big" id="done-marks"></div>
+      <div id="done-line" class="done-line"></div>
+      <div id="streak" class="streak"></div>
+      <div class="share-row">
+        <button id="share-chat" type="button" class="primary hidden">💬 Share in chat</button>
+        <button id="copy-btn" type="button" class="secondary">📋 Copy result</button>
+      </div>
+      <div id="next" class="muted"></div>
+      <details id="yesterday" class="yesterday hidden"><summary>Yesterday's answers</summary><div id="yesterday-body"></div></details>
+    </section>
+    <p id="error" class="muted hidden"></p>
+  </main>
+  <script src="error-report.js"></script>
+  <script src="daily.js"></script>
+  <script src="update-prompt.js"></script>
+</body>
+</html>

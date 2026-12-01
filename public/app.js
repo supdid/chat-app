@@ -83,6 +83,7 @@ const bingoLink = document.getElementById('bingo-link');
 const snakesLink = document.getElementById('snakes-link');
 const reversiLink = document.getElementById('reversi-link');
 const battleshipLink = document.getElementById('battleship-link');
+const dailyLink = document.getElementById('daily-link');
 const minesweeperLink = document.getElementById('minesweeper-link');
 const memoryLink = document.getElementById('memory-link');
 const echoLink = document.getElementById('echo-link');
@@ -1120,6 +1121,12 @@ function handleServerMessage(data) {
       break;
 
     case 'joined-room':
+      if (pendingPrefill) {
+        // after the saved-draft restore for this room has run, and only into an empty box
+        const text = pendingPrefill;
+        pendingPrefill = '';
+        setTimeout(() => { if (!messageInput.value.trim()) { messageInput.value = text; messageInput.focus(); } }, 400);
+      }
       if (watch && data.code !== currentRoomCode) closeWatch();
       currentRoomCode = data.code;
       currentRoomName = data.name || null;
@@ -3731,6 +3738,7 @@ function updateGameLinks() {
   snakesLink.href = `snakes.html${params}`;
   reversiLink.href = `reversi.html${params}`;
   battleshipLink.href = `battleship.html${params}`;
+  dailyLink.href = `daily.html${params}`;
   minesweeperLink.href = `minesweeper.html${params}`;
   memoryLink.href = `memory.html${params}`;
   echoLink.href = `echo.html${params}`;
@@ -8228,6 +8236,8 @@ const rejoinRoom = rejoinParams.get('room');
 let pendingLinkMsgId = rejoinParams.get('msg') || null;
 let pendingLinkRoom = rejoinRoom ? rejoinRoom.trim().toUpperCase() : null;
 const rejoinName = rejoinParams.get('name');
+// ?prefill=… (e.g. "Share in chat" from Valk Daily) puts text in the message box — never sends it.
+let pendingPrefill = (rejoinParams.get('prefill') || '').slice(0, 300);
 if (rejoinRoom) {
   currentRoomCode = rejoinRoom.trim().toUpperCase();
   if (rejoinName) {
@@ -9285,11 +9295,11 @@ const GAME_GROUPS = [
   ['🎲 Board games — play together', ['dots', 'bingo', 'snakes', 'reversi', 'battleship', 'tictactoe', 'chess']],
   ['🎉 Party games', ['pictionary', 'trivia', 'hangman', 'wordguess', 'typerace', 'quickdraw']],
   ['⚔️ Action', ['blockbattle', 'reload', 'firefight', 'stickfighter', 'fighterplane', 'webswing', 'geometrywave', 'seincejump']],
-  ['🧩 Puzzles', ['minesweeper', 'sudoku', 'memory', 'echo', 'g2048']],
+  ['🧩 Puzzles', ['daily', 'minesweeper', 'sudoku', 'memory', 'echo', 'g2048']],
   ['🕹️ More', ['snake', 'buildcraft', 'hello']],
 ];
 const NEW_GAMES_UNTIL = Date.parse('2026-12-15T00:00:00Z');
-const NEW_GAMES = ['dots', 'bingo', 'snakes', 'reversi', 'battleship'];
+const NEW_GAMES = ['dots', 'bingo', 'snakes', 'reversi', 'battleship', 'daily'];
 (function groupGameTiles() {
   const grid = document.querySelector('.games-grid');
   if (!grid) return;
@@ -10073,6 +10083,7 @@ function flushOutbox(code) {
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
 const WHATS_NEW_VERSION = '2026-11-30';
 const WHATS_NEW = [
+  ['📅', 'Valk Daily', 'Three quick puzzles a day — the same for everyone. Keep your streak going and share your score in chat! (Games → Puzzles)'],
   ['🎲', '5 new games to play together', 'Dots & Boxes, Bingo, Snakes & Ladders, Reversi and Battleship — find them under “Board games” in the menu (look for NEW), or /play bingo'],
   ['🧠', 'Chat quiz games', '/scramble, /mathrace, /emojiquiz, /flagquiz, /capitals and /whosaid (guess who said an old message!). First to type the answer wins a point.'],
   ['❓', 'Make your own quiz', '/quiz Biggest planet? | Mars | *Jupiter | Earth — the * marks the right answer (only you see it). Everyone taps, then you reveal.'],

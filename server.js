@@ -1422,6 +1422,51 @@ function flairForWs(ws) {
   return { tier: g.tier, nameColor: TIERS[g.tier] && TIERS[g.tier].rainbowName ? 'rainbow' : (TIERS[g.tier] && TIERS[g.tier].nameColor ? 'gold' : null), bubble: null };
 }
 
+// 📅 Valk Daily: the same three puzzles for everyone each (UTC) day — a word scramble, an emoji
+// quiz and a flag. Answers go out only as SHA-256 fingerprints, so peeking at the page doesn't
+// give them away; the browser hashes what you type and compares.
+const DAILY_EPOCH = Date.UTC(2026, 11, 1); // Valk Daily #1 = 2026-12-01 (UTC)
+function dailySeed(date, part) { return crypto.createHash('sha256').update(`valk-daily|${date}|${part}`).digest().readUInt32BE(0); }
+function dailyRng(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function dailyHash(answer) { return crypto.createHash('sha256').update(`valk-daily|${quizNorm(answer)}`).digest('hex'); }
+function dailyPuzzles(date) {
+  const word = SCRAMBLE_WORDS[dailySeed(date, 'word') % SCRAMBLE_WORDS.length];
+  const rng = dailyRng(dailySeed(date, 'shuffle'));
+  let letters = word.split('');
+  for (let tries = 0; tries < 10; tries++) {
+    for (let i = letters.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [letters[i], letters[j]] = [letters[j], letters[i]]; }
+    if (letters.join('') !== word) break;
+  }
+  const [emoji, what, emojiAnswers] = EMOJI_QUIZ[dailySeed(date, 'emoji') % EMOJI_QUIZ.length];
+  const [flag, flagAnswers] = FLAG_QUIZ[dailySeed(date, 'flag') % FLAG_QUIZ.length];
+  return [
+    { type: 'scramble', title: '🔤 Unscramble', prompt: letters.join('').toUpperCase(), hint: `${word.length} letters, starts with ${word[0].toUpperCase()}`, hashes: [dailyHash(word)] },
+    { type: 'emoji', title: '🧩 Emoji quiz', prompt: emoji, hint: `It's ${what}`, hashes: emojiAnswers.map(dailyHash), reveal: null },
+    { type: 'flag', title: '🏳️ Flag', prompt: flag, hint: 'Which country?', hashes: flagAnswers.map(dailyHash) },
+  ];
+}
+function dailyToday() { return process.env.DAILY_TODAY || new Date().toISOString().slice(0, 10); } // env: tests only
+app.get('/api/daily', (req, res) => {
+  const date = dailyToday();
+  const dayStart = Date.parse(`${date}T00:00:00Z`);
+  const number = Math.floor((dayStart - DAILY_EPOCH) / 86400000) + 1;
+  const nextAt = dayStart + 86400000;
+  res.set('Cache-Control', 'no-store');
+  res.json({ date, number, nextAt, puzzles: dailyPuzzles(date) });
+});
+// Yesterday's answers can be shown openly (the day is over).
+app.get('/api/daily/answers', (req, res) => {
+  const date = String(req.query.date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date >= dailyToday()) { res.status(400).json({ error: 'Only past days' }); return; }
+  const word = SCRAMBLE_WORDS[dailySeed(date, 'word') % SCRAMBLE_WORDS.length];
+  const emoji = EMOJI_QUIZ[dailySeed(date, 'emoji') % EMOJI_QUIZ.length];
+  const flag = FLAG_QUIZ[dailySeed(date, 'flag') % FLAG_QUIZ.length];
+  res.json({ date, answers: [word, emoji[2][0], flag[1][0]] });
+});
+
 app.get('/api/bb/admin', (req, res) => {
   res.json({ admin: isBbHackAdmin(getAccountFromReq(req)) });
 });

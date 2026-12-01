@@ -9547,3 +9547,32 @@ describe('/quiz — make your own quiz (2026-11-30)', () => {
     a.close(); b.close();
   });
 });
+
+describe('Valk Daily (2026-11-30)', () => {
+  test('same puzzles all day; answer fingerprints match the next day’s revealed answers; today’s answers stay hidden', async () => {
+    const crypto = require('node:crypto');
+    const norm = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const hash = (x) => crypto.createHash('sha256').update(`valk-daily|${norm(x)}`).digest('hex');
+    const day1 = await startTestServer({ DAILY_TODAY: '2026-12-05' }, 3246);
+    let puzzles;
+    try {
+      const a = await (await fetch('http://localhost:3246/api/daily')).json();
+      const b = await (await fetch('http://localhost:3246/api/daily')).json();
+      assert.deepEqual(a, b, 'same puzzles every time that day');
+      assert.equal(a.number, 5);
+      assert.equal(a.puzzles.length, 3);
+      assert.ok(!JSON.stringify(a).match(/"answers"/), 'no plain answers in the puzzle data');
+      const today = await fetch('http://localhost:3246/api/daily/answers?date=2026-12-05');
+      assert.equal(today.status, 400, "today's answers are not given out");
+      puzzles = a.puzzles;
+    } finally { await day1.stop(); }
+    const day2 = await startTestServer({ DAILY_TODAY: '2026-12-06' }, 3247);
+    try {
+      const next = await (await fetch('http://localhost:3247/api/daily')).json();
+      assert.notDeepEqual(next.puzzles, puzzles, 'a new day has new puzzles');
+      const ans = await (await fetch('http://localhost:3247/api/daily/answers?date=2026-12-05')).json();
+      ans.answers.forEach((answer, i) => assert.ok(puzzles[i].hashes.includes(hash(answer)), `puzzle ${i} answer ${answer} matches`));
+      assert.equal([...norm(ans.answers[0])].sort().join(''), [...norm(puzzles[0].prompt)].sort().join(''), 'scramble uses the same letters');
+    } finally { await day2.stop(); }
+  });
+});
