@@ -970,6 +970,10 @@ const BADGES = [
   { id: 'sticker_artist', emoji: '🎨', label: 'Sticker Artist', desc: 'Made a sticker' },
   { id: 'pollster', emoji: '📊', label: 'Pollster', desc: 'Started 5 polls' },
   { id: 'on_fire', emoji: '🔥', label: 'On Fire', desc: 'Chatted 7 days in a row' },
+  { id: 'quiz_whiz', emoji: '🧠', label: 'Quiz Whiz', desc: 'Won 10 chat quizzes' },
+  { id: 'bingo', emoji: '🅱️', label: 'Bingo!', desc: 'Won a game of Bingo' },
+  { id: 'board_champ', emoji: '🎲', label: 'Board Game Champ', desc: 'Won 3 different board games' },
+  { id: 'builder', emoji: '🏙️', label: 'Master Builder', desc: 'Stacked 25 floors in Skyline Stack' },
 ];
 
 function getAccountBadges(accountId) {
@@ -1002,6 +1006,13 @@ function getAccountBadges(accountId) {
   if (one('SELECT 1 AS x FROM account_stickers WHERE account_id = ? LIMIT 1', accountId)) earned.add('sticker_artist');
   if (count("SELECT COUNT(*) AS n FROM messages WHERE account_id = ? AND media_type = 'poll'", accountId) >= 5) earned.add('pollster');
   if (getChatStreak(accountId) >= 7) earned.add('on_fire');
+  const quizWins = one("SELECT SUM(score) AS s FROM leaderboard WHERE owner_account_id = ? AND game = 'chatquiz'", accountId);
+  if (quizWins && quizWins.s >= 10) earned.add('quiz_whiz');
+  if (one("SELECT 1 AS x FROM leaderboard WHERE owner_account_id = ? AND game = 'bingo' AND score > 0 LIMIT 1", accountId)) earned.add('bingo');
+  if (count(`SELECT COUNT(DISTINCT game) AS n FROM leaderboard WHERE owner_account_id = ? AND score > 0
+      AND game IN ('dots', 'reversi', 'battleship', 'checkers', 'mancala', 'snakes', 'chess', 'tictactoe-tictactoe', 'tictactoe-connect4')`, accountId) >= 3) earned.add('board_champ');
+  const tower = one("SELECT MAX(score) AS s FROM leaderboard WHERE owner_account_id = ? AND game = 'stack'", accountId);
+  if (tower && tower.s >= 25) earned.add('builder');
   return BADGES.filter((b) => earned.has(b.id));
 }
 

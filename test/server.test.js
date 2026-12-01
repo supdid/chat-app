@@ -9926,3 +9926,25 @@ describe('Mancala (2026-12-01)', () => {
     } finally { await s.stop(); }
   });
 });
+
+describe('badges for the new games (2026-12-01)', () => {
+  test('Master Builder appears after a 25+ floor Skyline Stack tower', async () => {
+    const acct = await fetch(`${BASE_URL}/auth/signup`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'TowerKid', password: 'pass1234', email: 'towerkid@test.com' }),
+    }).then((r) => r.json());
+    const { ws: host, code } = await joinRoom('TowerHost');
+    const me = await joinAsAccount('TowerKid', acct.token, code);
+    const game = await connectWs();
+    send(game, { type: 'arcade-join', code, name: 'TowerKid', game: 'stack', accountToken: acct.token });
+    await waitFor(game, (m) => m.type === 'arcade-leaderboard');
+    await sleep(3200);
+    send(game, { type: 'arcade-submit-score', score: 30 });
+    await waitFor(game, (m) => m.type === 'arcade-leaderboard' && m.scores.some((x) => x.score === 30));
+    send(host, { type: 'get-profile-card', name: 'TowerKid' });
+    const card = await waitFor(host, (m) => m.type === 'profile-card');
+    assert.ok(card.account.badges.some((b) => b.id === 'builder'), JSON.stringify(card.account.badges.map((b) => b.id)));
+    assert.ok(!card.account.badges.some((b) => b.id === 'board_champ'));
+    host.close(); me.close(); game.close();
+  });
+});
