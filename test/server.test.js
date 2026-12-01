@@ -1769,9 +1769,9 @@ describe('room DMs', () => {
     const guest = await joinExistingRoom('DmMuteGuest', code);
     await sleep(150);
 
+    const mutedSeen = Promise.all([waitFor(host, (m) => m.type === 'user-muted'), waitFor(guest, (m) => m.type === 'user-muted')]);
     send(host, { type: 'mute-user', name: 'DmMuteGuest' });
-    await waitFor(host, (m) => m.type === 'user-muted');
-    await waitFor(guest, (m) => m.type === 'user-muted');
+    await mutedSeen;
 
     let sawDm = false;
     const h = (data) => { const m = JSON.parse(data); if (m.type === 'dm') sawDm = true; };
@@ -3154,9 +3154,10 @@ describe('edit and delete message', () => {
     send(guest, { type: 'message', text: 'before mute' });
     const posted = await waitFor(guest, (m) => m.type === 'message' && m.text === 'before mute');
 
+    // listen on both sockets BEFORE muting — the guest's notice can arrive before the host's
+    const mutedSeen = Promise.all([waitFor(host, (m) => m.type === 'user-muted'), waitFor(guest, (m) => m.type === 'user-muted')]);
     send(host, { type: 'mute-user', name: 'EditMuteGuest' });
-    await waitFor(host, (m) => m.type === 'user-muted');
-    await waitFor(guest, (m) => m.type === 'user-muted');
+    await mutedSeen;
 
     let editWorked = false;
     const h = (data) => { const m = JSON.parse(data); if (m.type === 'message-edited') editWorked = true; };

@@ -16,6 +16,35 @@ const overlayText = document.getElementById('overlay-text');
 const playBtn = document.getElementById('play-btn');
 const leaderboardEl = document.getElementById('leaderboard');
 
+// 🔊 Tiny sounds made with WebAudio (no files): jingle for a present, sparkle for a star, thud for coal.
+let audio = null;
+let muted = false;
+try { muted = localStorage.getItem('valk-giftcatch-muted') === '1'; } catch (err) { /* ignore */ }
+const muteBtn = document.getElementById('mute-btn');
+function paintMute() { muteBtn.textContent = muted ? '🔇' : '🔊'; muteBtn.setAttribute('aria-label', muted ? 'Sound off' : 'Sound on'); }
+paintMute();
+muteBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  muted = !muted; paintMute();
+  try { localStorage.setItem('valk-giftcatch-muted', muted ? '1' : '0'); } catch (err) { /* ignore */ }
+});
+function tone(freq, start, dur, type = 'sine', vol = 0.12, slide = 0) {
+  if (muted) return;
+  if (!audio) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (err) { return; } }
+  const t0 = audio.currentTime + start;
+  const o = audio.createOscillator(); const g = audio.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t0);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t0 + dur);
+  g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g).connect(audio.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+}
+const sfx = {
+  gift() { tone(1318, 0, 0.12, 'triangle', 0.1); tone(1760, 0.05, 0.14, 'triangle', 0.08); },
+  star() { [1047, 1319, 1568, 2093].forEach((f, i) => tone(f, i * 0.05, 0.16, 'sine', 0.09)); },
+  coal() { tone(140, 0, 0.25, 'square', 0.12, -80); },
+  over() { [523, 440, 349, 262].forEach((f, i) => tone(f, i * 0.13, 0.22, 'triangle', 0.1)); },
+};
+
 let W = 0; let H = 0; let dpr = 1;
 function resize() {
   dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -61,6 +90,7 @@ function gameOver() {
   playBtn.textContent = 'Play again';
   overlay.classList.remove('hidden');
   hud();
+  sfx.over();
   if (score > 0) send({ type: 'arcade-submit-score', score });
 }
 
@@ -98,7 +128,7 @@ function update(dt) {
     if (!it.done && it.y + it.size / 2 >= sy && it.y - it.size / 2 <= sy + 18 && Math.abs(ix - sx) < sw / 2 + it.size * 0.3) {
       it.done = true;
       if (it.kind === 'coal') {
-        lives -= 1; combo = 0;
+        lives -= 1; combo = 0; if (lives > 0) sfx.coal();
         pops.push({ x: ix, y: sy, text: '💥 coal!', color: '#ff6b6b', life: 1 });
         if (navigator.vibrate) navigator.vibrate(80);
         if (lives <= 0) { hud(); gameOver(); return; }
@@ -106,6 +136,7 @@ function update(dt) {
         combo += 1;
         const pts = (it.kind === 'star' ? 5 : 1) + (combo >= 10 ? 1 : 0);
         score += pts;
+        if (it.kind === 'star') sfx.star(); else sfx.gift();
         pops.push({ x: ix, y: sy, text: `+${pts}`, color: it.kind === 'star' ? '#ffd166' : '#ffffff', life: 1 });
       }
       hud();
