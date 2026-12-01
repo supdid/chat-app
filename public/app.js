@@ -9041,6 +9041,25 @@ textSizeSelect.addEventListener('change', () => {
   try { localStorage.setItem('valk-text-size', textSizeSelect.value); } catch (err) { /* ignore */ }
 });
 
+// --- Display options: high contrast, easy-reading font, less motion (saved per device) ---
+const DISPLAY_OPTIONS = [
+  ['high-contrast-input', 'high-contrast', 'valk-high-contrast'],
+  ['easy-read-input', 'easy-read', 'valk-easy-read'],
+  ['less-motion-input', 'less-motion', 'valk-less-motion'],
+];
+for (const [inputId, cls, key] of DISPLAY_OPTIONS) {
+  const input = document.getElementById(inputId);
+  let on = false;
+  try { on = localStorage.getItem(key) === '1'; } catch (err) { /* ignore */ }
+  document.body.classList.toggle(cls, on);
+  if (!input) continue;
+  input.checked = on;
+  input.addEventListener('change', () => {
+    document.body.classList.toggle(cls, input.checked);
+    try { localStorage.setItem(key, input.checked ? '1' : '0'); } catch (err) { /* ignore */ }
+  });
+}
+
 
 // --- Room stats ---
 const statsModal = document.getElementById('stats-modal');
@@ -9768,6 +9787,7 @@ function flushOutbox(code) {
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
 const WHATS_NEW_VERSION = '2026-11-30';
 const WHATS_NEW = [
+  ['🔳', 'Easier to read', 'New in the room menu next to Text size: High contrast, an Easy-reading font, and Less motion. They’re saved on your device.'],
   ['🔲', 'Dots & Boxes', 'New game for 2–4 players: take turns drawing lines, close a box to claim it and go again. Small, medium or large boards. /play dots'],
   ['🧠', 'Chat quiz games', '/scramble (unscramble a word), /mathrace (quick maths) and /emojiquiz (guess it from emojis). First to type the answer wins a point on the room board!'],
   ['🔫', 'Reload: 4 new guns', 'Twinbore (break-open shotgun), Quarrel (crossbow), Triad (3-round burst) and Buzzsaw (minigun that spins up), each with its own hand-made reload. /play reload'],
@@ -10141,6 +10161,7 @@ let effectRunning = false;
 function playScreenEffect(effect) {
   const chars = EFFECT_CHARS[effect];
   if (!chars || effectRunning) return;
+  if (document.body.classList.contains('less-motion')) return;
   if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   effectRunning = true;
   const layer = document.createElement('div');

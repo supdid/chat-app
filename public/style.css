@@ -3320,3 +3320,55 @@ body:has(#chat-screen:not(.hidden)) .promo-tab { display: none; }
   max-width: min(560px, 92%);
 }
 .system.quiz-system strong { letter-spacing: 0.04em; }
+
+/* ---- Display options (room menu): high contrast, easy-reading font, less motion ---- */
+body.high-contrast {
+  --text-color: #ffffff;
+  --text-muted: #e6e6e6;
+  --text-dim: #d0d0d0;
+  --text-subtle: #e0e0e0;
+  --text-placeholder: #bdbdbd;
+  --panel-bg: #000000;
+  --bubble-bg: #111111;
+  --bubble-border: #ffffff;
+  background: #000 !important;
+}
+:root[data-theme="light"] body.high-contrast {
+  --text-color: #000000;
+  --text-muted: #1a1a1a;
+  --text-dim: #2a2a2a;
+  --text-subtle: #1a1a1a;
+  --text-placeholder: #444444;
+  --panel-bg: #ffffff;
+  --bubble-bg: #ffffff;
+  --bubble-border: #000000;
+  background: #fff !important;
+}
+body.high-contrast .bubble, body.high-contrast .message.own .bubble,
+body.high-contrast .message .bubble[class*="bubble-"] {
+  backdrop-filter: none !important;
+  background: var(--bubble-bg) !important;
+  border: 2px solid var(--bubble-border) !important;
+  color: var(--text-color) !important;
+  box-shadow: none !important;
+}
+body.high-contrast .message.own .bubble { background: #002b52 !important; border-color: #7fd0ff !important; }
+:root[data-theme="light"] body.high-contrast .message.own .bubble { background: #e3f1ff !important; border-color: #00366b !important; }
+body.high-contrast .system { color: var(--text-color) !important; background: transparent !important; border: 1px dashed var(--text-muted) !important; border-radius: 8px; }
+body.high-contrast a { text-decoration: underline; }
+body.high-contrast :focus-visible { outline: 3px solid #ffd400 !important; outline-offset: 2px; }
+body.high-contrast #message-input { background: var(--bubble-bg) !important; color: var(--text-color) !important; border: 2px solid var(--bubble-border) !important; }
+body.high-contrast .bubble .meta { color: var(--text-muted) !important; }
+
+body.easy-read, body.easy-read input, body.easy-read textarea, body.easy-read button, body.easy-read select {
+  font-family: Verdana, "Atkinson Hyperlegible", Tahoma, "DejaVu Sans", sans-serif !important;
+}
+body.easy-read #messages { letter-spacing: 0.03em; word-spacing: 0.12em; line-height: 1.6; }
+body.easy-read #messages .bubble { padding: 0.6rem 0.85rem; }
+
+body.less-motion *, body.less-motion *::before, body.less-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
