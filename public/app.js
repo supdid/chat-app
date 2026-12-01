@@ -7223,27 +7223,177 @@ if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.Medi
       clipStream = null;
       if (!clipChunks.length || ws.readyState !== WebSocket.OPEN) return;
       const blob = new Blob(clipChunks, { type: clipRecorder.mimeType || 'audio/webm' });
-      const formData = new FormData();
-      formData.append('file', blob, 'voice-clip.webm');
-      voiceClipBtn.disabled = true;
-      try {
-        const res = await fetch('/upload', { method: 'POST', body: formData });
-        const data = await res.json();
-        if (!res.ok) {
-          roomErrorEl.textContent = data.error || 'Upload failed';
-          return;
-        }
-        sendMediaMessage(data.url, data.mediaType);
-      } catch {
-        console.error('Voice clip upload failed');
-      } finally {
-        voiceClipBtn.disabled = false;
-      }
+      // Listen back + pick a voice effect before it's sent (see openVoicePreview below).
+      openVoicePreview(blob);
     });
     clipRecorder.start();
     voiceClipBtn.classList.add('recording');
   });
 }
+
+// --- 🎧 Voice message preview + fun voice effects ---
+// After recording, you can listen back, pick an effect (rendered in the browser with an
+// OfflineAudioContext and sent as a small WAV), then Send or Discard.
+const VOICE_EFFECTS = [
+  ['normal', '🙂', 'Normal'], ['chipmunk', '🐿️', 'Chipmunk'], ['deep', '🐻', 'Deep'],
+  ['giant', '🦖', 'Giant'], ['robot', '🤖', 'Robot'], ['echo', '🏔️', 'Echo'], ['radio', '📻', 'Radio'],
+];
+function encodeWav(audioBuffer) {
+  const data = audioBuffer.getChannelData(0);
+  const rate = audioBuffer.sampleRate;
+  const buf = new ArrayBuffer(44 + data.length * 2);
+  const v = new DataView(buf);
+  const str = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + data.length * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data');
+  v.setUint32(40, data.length * 2, true);
+  let peak = 0;
+  for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]));
+  const gain = peak > 1 ? 1 / peak : 1; // effects like echo can add up past full volume
+  for (let i = 0; i < data.length; i++) {
+    const x = Math.max(-1, Math.min(1, data[i] * gain));
+    v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+async function renderVoiceEffect(blob, effect) {
+  if (effect === 'normal') return blob;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const decodeCtx = new AC();
+  let input;
+  try { input = await decodeCtx.decodeAudioData(await blob.arrayBuffer()); } finally { decodeCtx.close().catch(() => {}); }
+  const RATE = 24000;
+  const speed = { chipmunk: 1.55, deep: 0.74, giant: 0.55 }[effect] || 1;
+  const tail = effect === 'echo' ? 1.4 : 0.1;
+  const off = new OfflineAudioContext(1, Math.ceil((input.duration / speed + tail) * RATE), RATE);
+  const src = off.createBufferSource();
+  src.buffer = input;
+  src.playbackRate.value = speed;
+  let out = src;
+  if (effect === 'robot') {
+    const ring = off.createGain();
+    ring.gain.value = 0;
+    const carrier = off.createOscillator();
+    carrier.frequency.value = 55;
+    carrier.connect(ring.gain);
+    carrier.start();
+    src.connect(ring);
+    out = ring;
+  } else if (effect === 'radio') {
+    const band = off.createBiquadFilter();
+    band.type = 'bandpass'; band.frequency.value = 1700; band.Q.value = 1.1;
+    const crunch = off.createWaveShaper();
+    const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) { const x = i / 128 - 1; curve[i] = Math.tanh(3 * x); }
+    crunch.curve = curve;
+    src.connect(band); band.connect(crunch);
+    out = crunch;
+  } else if (effect === 'echo') {
+    const delay = off.createDelay(1); delay.delayTime.value = 0.28;
+    const fb = off.createGain(); fb.gain.value = 0.42;
+    src.connect(delay); delay.connect(fb); fb.connect(delay);
+    delay.connect(off.destination);
+  }
+  out.connect(off.destination);
+  src.start();
+  return encodeWav(await off.startRendering());
+}
+
+let voicePreviewEl = null;
+function closeVoicePreview() {
+  if (!voicePreviewEl) return;
+  const audio = voicePreviewEl.querySelector('audio');
+  if (audio) { audio.pause(); }
+  (voicePreviewEl._urls || []).forEach((u) => URL.revokeObjectURL(u));
+  voicePreviewEl.remove();
+  voicePreviewEl = null;
+}
+function openVoicePreview(blob) {
+  closeVoicePreview();
+  const panel = document.createElement('div');
+  panel.id = 'voice-preview';
+  panel.className = 'voice-preview';
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-label', 'Voice message preview');
+  panel._urls = [];
+  const rendered = new Map([['normal', blob]]);
+  let effect = 'normal';
+  const title = document.createElement('div');
+  title.className = 'voice-preview-title';
+  title.textContent = '🎧 Your voice message — pick an effect, then send';
+  const audio = document.createElement('audio');
+  audio.controls = true;
+  audio.preload = 'auto';
+  const chips = document.createElement('div');
+  chips.className = 'voice-effects';
+  const status = document.createElement('div');
+  status.className = 'voice-preview-status';
+  async function getRendered(fx) {
+    if (!rendered.has(fx)) rendered.set(fx, await renderVoiceEffect(blob, fx));
+    return rendered.get(fx);
+  }
+  async function choose(fx, play) {
+    effect = fx;
+    chips.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.fx === fx));
+    status.textContent = fx === 'normal' ? '' : 'Making it…';
+    try {
+      const b = await getRendered(fx);
+      if (effect !== fx || !voicePreviewEl) return;
+      const url = URL.createObjectURL(b);
+      panel._urls.push(url);
+      audio.src = url;
+      status.textContent = '';
+      if (play) audio.play().catch(() => {});
+    } catch (err) {
+      status.textContent = 'That effect didn’t work on this device — try another.';
+    }
+  }
+  for (const [fx, emoji, label] of VOICE_EFFECTS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.fx = fx;
+    b.textContent = `${emoji} ${label}`;
+    b.addEventListener('click', () => choose(fx, true));
+    chips.appendChild(b);
+  }
+  const actions = document.createElement('div');
+  actions.className = 'voice-preview-actions';
+  const discard = document.createElement('button');
+  discard.type = 'button';
+  discard.className = 'secondary-btn';
+  discard.textContent = '🗑️ Discard';
+  discard.addEventListener('click', closeVoicePreview);
+  const sendBtn = document.createElement('button');
+  sendBtn.type = 'button';
+  sendBtn.className = 'primary';
+  sendBtn.textContent = '➤ Send';
+  sendBtn.addEventListener('click', async () => {
+    sendBtn.disabled = true;
+    status.textContent = 'Sending…';
+    try {
+      const out = await getRendered(effect);
+      const formData = new FormData();
+      formData.append('file', out, out.type === 'audio/wav' ? 'voice-clip.wav' : 'voice-clip.webm');
+      const res = await fetch('/upload', { method: 'POST', body: formData });
+      const data = await res.json();
+      if (!res.ok) { status.textContent = data.error || 'Upload failed'; sendBtn.disabled = false; return; }
+      sendMediaMessage(data.url, data.mediaType);
+      closeVoicePreview();
+    } catch {
+      status.textContent = 'Couldn’t send — check your connection and try again.';
+      sendBtn.disabled = false;
+    }
+  });
+  actions.append(discard, sendBtn);
+  panel.append(title, audio, chips, status, actions);
+  const form = document.getElementById('message-form');
+  form.parentNode.insertBefore(panel, form);
+  voicePreviewEl = panel;
+  choose('normal', false);
+  sendBtn.focus();
+}
+window.__voicePreview = { openVoicePreview, renderVoiceEffect };
 
 // --- Voice typer ---
 // Uses the browser's own built-in speech-to-text (free, no server/API key involved) —
@@ -9791,6 +9941,7 @@ function flushOutbox(code) {
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
 const WHATS_NEW_VERSION = '2026-11-30';
 const WHATS_NEW = [
+  ['🐿️', 'Voice message effects', 'After recording a voice message 🎙️ you can listen back and add an effect — Chipmunk, Deep, Giant, Robot, Echo or Radio — before sending.'],
   ['🐍', 'Snakes & Ladders', 'New game for 2–4 players: Valk rolls the dice, ladders take you up, snakes slide you down, a 6 rolls again. Exactly 100 to win! /play snakes'],
   ['🅱️', 'Bingo', 'New room game for any number of players: Valk calls the numbers, everyone gets their own card, first to shout BINGO! wins. /play bingo'],
   ['🔳', 'Easier to read', 'New in the room menu next to Text size: High contrast, an Easy-reading font, and Less motion. They’re saved on your device.'],
