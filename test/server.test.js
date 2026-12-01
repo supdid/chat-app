@@ -9699,3 +9699,61 @@ describe('Valk Bot opponents — Snakes & Ladders (2026-12-01)', () => {
     } finally { await s.stop(); }
   });
 });
+
+describe('Valk Bot opponents — Tic-Tac-Toe / Connect Four (2026-12-01)', () => {
+  test('bot answers moves, blocks a Connect Four win, practice only, removable between games', async () => {
+    const s = await startTestServer({ BOT_THINK_MS: '10' }, 3252);
+    try {
+      const ws = await new Promise((res) => { const w = new WebSocket('ws://localhost:3252'); w.on('open', () => res(w)); });
+      send(ws, { type: 'tt-join', code: 'TTBOT', name: 'Solo' });
+      const init = await waitFor(ws, (m) => m.type === 'tt-init');
+      assert.equal(init.state.xId, init.id);
+      send(ws, { type: 'tt-add-bot' });
+      await waitFor(ws, (m) => m.type === 'tt-state' && m.state.hasBot && m.state.oId);
+      // tic-tac-toe: play the first free square each turn until the game ends
+      let st = (await waitFor(ws, (m) => m.type === 'tt-state', 50).catch(() => null)) || { state: { board: Array(9).fill(null), turn: 'X', winner: null } };
+      let board = Array(9).fill(null);
+      for (let i = 0; i < 9; i++) {
+        const free = board.findIndex((c) => !c);
+        send(ws, { type: 'tt-move', row: Math.floor(free / 3), col: free % 3 });
+        st = await waitFor(ws, (m) => m.type === 'tt-state' && (m.state.winner || (m.lastMove && m.lastMove.symbol === 'O')), 3000);
+        board = st.state.board;
+        if (st.state.winner) break;
+        await sleep(30);
+      }
+      assert.ok(st.state.winner, 'the game finished');
+      send(ws, { type: 'tt-leaderboard' });
+      assert.deepEqual((await waitFor(ws, (m) => m.type === 'tt-leaderboard-result')).scores, [], 'practice only');
+      // remove the bot, switch to Connect Four, bring it back
+      send(ws, { type: 'tt-remove-bot' });
+      await waitFor(ws, (m) => m.type === 'tt-state' && !m.state.hasBot);
+      await sleep(200);
+      send(ws, { type: 'tt-rematch' }); // fresh board (needs a finished game)
+      await sleep(200);
+      send(ws, { type: 'tt-set-mode', mode: 'connect4' });
+      await waitFor(ws, (m) => m.type === 'tt-state' && m.state.mode === 'connect4');
+      await sleep(300);
+      send(ws, { type: 'tt-add-bot' });
+      const withBot = await waitFor(ws, (m) => m.type === 'tt-state' && m.state.hasBot);
+      const mySym = withBot.state.xId === init.id ? 'X' : 'O';
+      if (mySym === 'O') await waitFor(ws, (m) => m.type === 'tt-state' && m.lastMove && m.lastMove.symbol === 'X', 3000);
+      // stack three in column 0, the bot must block the 4th (wait out the 8-messages-per-6s limit first)
+      await sleep(6500);
+      let last;
+      for (let i = 0; i < 3; i++) {
+        send(ws, { type: 'tt-move', col: 0 });
+        last = await waitFor(ws, (m) => m.type === 'tt-state' && m.lastMove && m.lastMove.symbol !== mySym, 3000);
+        await sleep(700);
+      }
+      // Was there a real threat (my 3 on top of column 0 with room above) after my 3rd move?
+      const b = last.state.board.slice();
+      b[last.lastMove.row * 7 + last.lastMove.col] = null; // undo the bot's reply to see what it faced
+      const col0 = [0, 1, 2, 3, 4, 5].map((r) => b[r * 7]);
+      const top = col0.findIndex((v) => v);
+      const threat = top >= 1 && col0[top] === mySym && col0[top + 1] === mySym && col0[top + 2] === mySym;
+      const botWon = last.state.winner && last.state.winner !== mySym;
+      assert.ok(!threat || last.lastMove.col === 0 || botWon, `the bot blocked column 0 or won (played ${last.lastMove.col}); col0=${JSON.stringify(col0)}`);
+      ws.close();
+    } finally { await s.stop(); }
+  });
+});

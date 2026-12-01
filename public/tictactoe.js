@@ -16,6 +16,7 @@ const modeConnect4Btn = document.getElementById('mode-connect4-btn');
 const gameEl = document.getElementById('game');
 const roundStatusEl = document.getElementById('round-status');
 const rematchBtn = document.getElementById('rematch-btn');
+const botBtn = document.getElementById('bot-btn');
 const boardEl = document.getElementById('board');
 const seatBarEl = document.getElementById('seat-bar');
 const claimXBtn = document.getElementById('claim-x-btn');
@@ -99,13 +100,17 @@ function renderStatus() {
     const winnerId = state.winner === 'X' ? state.xId : state.oId;
     roundStatusEl.textContent = winnerId === myId ? '🎉 You win!' : `${playerName(winnerId)} wins!`;
   } else if (!state.xId || !state.oId) {
-    roundStatusEl.textContent = 'Waiting for a second player…';
+    roundStatusEl.textContent = sym ? 'Waiting for a second player… or play Valk Bot!' : 'Waiting for a second player…';
   } else if (sym) {
     roundStatusEl.textContent = sym === state.turn ? 'Your move!' : `${playerName(state.turn === 'X' ? state.xId : state.oId)}'s move…`;
   } else {
     roundStatusEl.textContent = `${playerName(state.turn === 'X' ? state.xId : state.oId)}'s move…`;
   }
   rematchBtn.classList.toggle('hidden', !state.winner);
+  const openSeatForBot = !state.xId || !state.oId;
+  const boardIdle = !state.board.some((c) => c) || !!state.winner;
+  botBtn.classList.toggle('hidden', !sym || !(state.hasBot ? boardIdle : openSeatForBot));
+  botBtn.textContent = state.hasBot ? '✖ Remove bot' : '🤖 Play vs Valk Bot';
   // Found by the turn-based-minigame UI correctness audit: this only ever showed the "You're
   // watching" bar when a seat was ALSO still open — once both seats fill, a 3rd+ joiner got no
   // indication anywhere that they're spectating. Now shown for anyone unseated regardless of seat
@@ -210,6 +215,7 @@ modeTictactoeBtn.addEventListener('click', () => send({ type: 'tt-set-mode', mod
 modeConnect4Btn.addEventListener('click', () => send({ type: 'tt-set-mode', mode: 'connect4' }));
 claimXBtn.addEventListener('click', () => send({ type: 'tt-claim-seat' }));
 rematchBtn.addEventListener('click', () => send({ type: 'tt-rematch' }));
+botBtn.addEventListener('click', () => send({ type: state && state.hasBot ? 'tt-remove-bot' : 'tt-add-bot' }));
 
 window.addEventListener('beforeunload', () => send({ type: 'tt-leave' }));
 

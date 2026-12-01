@@ -5610,8 +5610,109 @@ function ttPublicState(tt) {
     winCells: tt.winCells || null,
     xId: tt.xId,
     oId: tt.oId,
-    players: [...tt.players.values()].map((p) => ({ id: p.id, name: p.name, symbol: p.symbol, wins: p.wins })),
+    players: [...tt.players.values()].map((p) => ({ id: p.id, name: p.name, symbol: p.symbol, wins: p.wins }))
+      .concat(tt.bot ? [{ id: tt.bot.id, name: tt.bot.name, symbol: tt.bot.symbol, wins: tt.bot.wins, bot: true }] : []),
+    hasBot: !!tt.bot,
   };
+}
+
+// 🤖 Valk Bot for Tic-Tac-Toe (perfect play, with the odd slip so you can win) and Connect Four
+// (win if it can, block your win, don't set you up, prefer the middle).
+function ttBotMove(tt) {
+  const cfg = TT_MODES[tt.mode];
+  const me = tt.bot.symbol;
+  const them = me === 'X' ? 'O' : 'X';
+  const b = tt.board;
+  const W = cfg.width; const H = cfg.height;
+  const pick = (list) => list[crypto.randomInt(list.length)];
+  if (tt.mode === 'tictactoe') {
+    const empty = b.map((v, i) => (v ? -1 : i)).filter((i) => i >= 0);
+    if (crypto.randomInt(100) < 22) return { index: pick(empty) }; // a slip now and then
+    const score = (board, turn, depth) => {
+      const res = ttCheckWinner(board, W, H, cfg.winLength);
+      if (res) return res.symbol === me ? 10 - depth : res.symbol === them ? depth - 10 : 0;
+      let best = turn === me ? -Infinity : Infinity;
+      for (let i = 0; i < 9; i++) {
+        if (board[i]) continue;
+        board[i] = turn;
+        const v = score(board, turn === 'X' ? 'O' : 'X', depth + 1);
+        board[i] = null;
+        best = turn === me ? Math.max(best, v) : Math.min(best, v);
+      }
+      return best;
+    };
+    let bestV = -Infinity; let moves = [];
+    for (const i of empty) {
+      const copy = b.slice(); copy[i] = me;
+      const v = score(copy, them, 1);
+      if (v > bestV) { bestV = v; moves = [i]; } else if (v === bestV) moves.push(i);
+    }
+    return { index: pick(moves) };
+  }
+  // Connect Four
+  const dropRow = (board, col) => { for (let r = H - 1; r >= 0; r--) if (!board[r * W + col]) return r; return -1; };
+  const cols = []; for (let c = 0; c < W; c++) if (dropRow(b, c) >= 0) cols.push(c);
+  const winsWith = (sym, col) => { const r = dropRow(b, col); if (r < 0) return false; const copy = b.slice(); copy[r * W + col] = sym; const res = ttCheckWinner(copy, W, H, cfg.winLength); return !!(res && res.symbol === sym); };
+  const win = cols.filter((c) => winsWith(me, c)); if (win.length) return { col: pick(win) };
+  const block = cols.filter((c) => winsWith(them, c)); if (block.length) return { col: pick(block) };
+  // don't play under a square where they'd then win
+  const safe = cols.filter((c) => {
+    const r = dropRow(b, c); if (r <= 0) return true;
+    const copy = b.slice(); copy[r * W + c] = me; copy[(r - 1) * W + c] = them;
+    const res = ttCheckWinner(copy, W, H, cfg.winLength); return !(res && res.symbol === them);
+  });
+  const options = safe.length ? safe : cols;
+  const centre = (W - 1) / 2;
+  let best = []; let bestScore = -Infinity;
+  for (const c of options) { const sc = -Math.abs(c - centre) + Math.random() * 1.5; if (sc > bestScore) { bestScore = sc; best = [c]; } }
+  return { col: best[0] };
+}
+// Shared by players and the bot. Returns { row, col } or null if the move isn't allowed.
+function ttApplyMove(code, tt, symbol, rowIn, colIn) {
+  const cfg = TT_MODES[tt.mode];
+  const col = Math.floor(+colIn);
+  if (!(col >= 0 && col < cfg.width)) return null;
+  let row;
+  if (tt.mode === 'connect4') {
+    row = -1;
+    for (let r = cfg.height - 1; r >= 0; r--) {
+      if (!tt.board[r * cfg.width + col]) { row = r; break; }
+    }
+    if (row === -1) return null; // column full
+  } else {
+    row = Math.floor(+rowIn);
+    if (!(row >= 0 && row < cfg.height) || tt.board[row * cfg.width + col]) return null;
+  }
+  tt.board[row * cfg.width + col] = symbol;
+  const result = ttCheckWinner(tt.board, cfg.width, cfg.height, cfg.winLength);
+  tt.winner = result ? result.symbol : null;
+  tt.winCells = result ? result.cells : null;
+  if (result && result.symbol !== 'draw') {
+    if (tt.bot && tt.bot.symbol === result.symbol) tt.bot.wins += 1;
+    for (const [pWs, p] of tt.players) {
+      if (p.symbol !== result.symbol) continue;
+      p.wins += 1;
+      // games against the bot are practice: they don't go on the room board
+      if (!tt.bot) db.bumpLeaderboard(code, `tictactoe-${tt.mode}`, p.name, p.wins, pWs.scoreAccountId);
+    }
+  }
+  tt.turn = tt.turn === 'X' ? 'O' : 'X';
+  return { row, col };
+}
+function ttMaybeBot(code, tt) {
+  if (!tt.bot || tt.winner || tt.turn !== tt.bot.symbol || !tt.xId || !tt.oId) return;
+  const turn = tt.turn;
+  const board = tt.board.join(',');
+  setTimeout(() => {
+    const room = rooms.get(code);
+    if (!room || room.tt !== tt || !tt.bot || tt.winner || tt.turn !== turn || tt.board.join(',') !== board) return;
+    const mv = ttBotMove(tt);
+    const cfg = TT_MODES[tt.mode];
+    const row = mv.index != null ? Math.floor(mv.index / cfg.width) : 0;
+    const col = mv.index != null ? mv.index % cfg.width : mv.col;
+    const done = ttApplyMove(code, tt, tt.bot.symbol, row, col);
+    if (done) broadcastTt(code, { type: 'tt-state', state: ttPublicState(tt), lastMove: { row: done.row, col: done.col, symbol: turn } });
+  }, botThinkMs());
 }
 
 function leaveTt(ws) {
@@ -10002,6 +10103,31 @@ wss.on('connection', (ws, req) => {
       tt.winCells = null;
       tt.turn = 'X';
       broadcastTt(ws.ttRoom, { type: 'tt-state', state: ttPublicState(tt) });
+      ttMaybeBot(ws.ttRoom, tt);
+      return;
+    }
+
+    if ((msg.type === 'tt-add-bot' || msg.type === 'tt-remove-bot') && ws.ttRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const room = rooms.get(ws.ttRoom);
+      const tt = room && room.tt;
+      const me = tt && tt.players.get(ws);
+      if (!tt || !me || !me.symbol) return; // only a seated player can bring in / send away the bot
+      const midGame = tt.board.some((c) => c) && !tt.winner;
+      if (msg.type === 'tt-remove-bot') {
+        if (!tt.bot || midGame) return;
+        if (tt.xId === tt.bot.id) tt.xId = null;
+        if (tt.oId === tt.bot.id) tt.oId = null;
+        tt.bot = null;
+      } else {
+        if (tt.bot || (tt.xId && tt.oId)) return;
+        const id = crypto.randomUUID();
+        const symbol = !tt.xId ? 'X' : 'O';
+        if (symbol === 'X') tt.xId = id; else tt.oId = id;
+        tt.bot = { id, name: '🤖 Valk Bot', symbol, wins: 0 };
+      }
+      broadcastTt(ws.ttRoom, { type: 'tt-state', state: ttPublicState(tt) });
+      ttMaybeBot(ws.ttRoom, tt);
       return;
     }
 
@@ -10026,31 +10152,10 @@ wss.on('connection', (ws, req) => {
       if (!tt || tt.winner) return;
       const me = tt.players.get(ws);
       if (!me || !me.symbol || me.symbol !== tt.turn) return;
-      const cfg = TT_MODES[tt.mode];
-      const col = Math.floor(+msg.col);
-      if (!(col >= 0 && col < cfg.width)) return;
-      let row;
-      if (tt.mode === 'connect4') {
-        row = -1;
-        for (let r = cfg.height - 1; r >= 0; r--) {
-          if (!tt.board[r * cfg.width + col]) { row = r; break; }
-        }
-        if (row === -1) return; // column full
-      } else {
-        row = Math.floor(+msg.row);
-        if (!(row >= 0 && row < cfg.height) || tt.board[row * cfg.width + col]) return;
-      }
-      tt.board[row * cfg.width + col] = me.symbol;
-      const result = ttCheckWinner(tt.board, cfg.width, cfg.height, cfg.winLength);
-      tt.winner = result ? result.symbol : null;
-      tt.winCells = result ? result.cells : null;
-      if (result && result.symbol !== 'draw') {
-        for (const [pWs, p] of tt.players) {
-          if (p.symbol === result.symbol) { p.wins += 1; db.bumpLeaderboard(ws.ttRoom, `tictactoe-${tt.mode}`, p.name, p.wins, pWs.scoreAccountId); }
-        }
-      }
-      tt.turn = tt.turn === 'X' ? 'O' : 'X';
-      broadcastTt(ws.ttRoom, { type: 'tt-state', state: ttPublicState(tt), lastMove: { row, col, symbol: me.symbol } });
+      const done = ttApplyMove(ws.ttRoom, tt, me.symbol, msg.row, msg.col);
+      if (!done) return;
+      broadcastTt(ws.ttRoom, { type: 'tt-state', state: ttPublicState(tt), lastMove: { row: done.row, col: done.col, symbol: me.symbol } });
+      ttMaybeBot(ws.ttRoom, tt);
       return;
     }
 
@@ -10070,7 +10175,9 @@ wss.on('connection', (ws, req) => {
         if (p.id === tt.xId) p.symbol = 'X';
         else if (p.id === tt.oId) p.symbol = 'O';
       }
+      if (tt.bot) tt.bot.symbol = tt.bot.id === tt.xId ? 'X' : 'O';
       broadcastTt(ws.ttRoom, { type: 'tt-state', state: ttPublicState(tt) });
+      ttMaybeBot(ws.ttRoom, tt);
       return;
     }
 
