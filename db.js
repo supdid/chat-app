@@ -373,6 +373,16 @@ db.exec(`
     until INTEGER,
     PRIMARY KEY (key, room_code)
   );
+  -- 🐣 Room pet: one per room. Grows with xp from chatting / feeding / patting.
+  CREATE TABLE IF NOT EXISTS room_pets (
+    room_code TEXT PRIMARY KEY,
+    species TEXT,
+    name TEXT,
+    xp INTEGER DEFAULT 0,
+    last_fed_at INTEGER,
+    last_pat_at INTEGER,
+    created_at INTEGER
+  );
   -- 📝 Shared room notes: one editable text per room. version goes up on every save so two
   -- people editing at once can be told instead of one silently overwriting the other.
   CREATE TABLE IF NOT EXISTS room_notes (
@@ -1910,6 +1920,21 @@ function pickWhoSaidMessage(code) {
     ORDER BY RANDOM() LIMIT 1`).get(code, Date.now() - (process.env.WHOSAID_MIN_AGE_MS != null ? Number(process.env.WHOSAID_MIN_AGE_MS) : 60 * 1000)) || null;
 }
 
+// ---- 🐣 Room pet ----
+function getRoomPet(code) { return db.prepare('SELECT * FROM room_pets WHERE room_code = ?').get(code) || null; }
+function adoptRoomPet(code, species, name) {
+  db.prepare('INSERT OR IGNORE INTO room_pets (room_code, species, name, xp, last_fed_at, last_pat_at, created_at) VALUES (?, ?, ?, 0, ?, 0, ?)')
+    .run(code, species, name, Date.now(), Date.now());
+  return getRoomPet(code);
+}
+function addRoomPetXp(code, n) { db.prepare('UPDATE room_pets SET xp = xp + ? WHERE room_code = ?').run(n, code); return getRoomPet(code); }
+function setRoomPet(code, fields) {
+  const keys = Object.keys(fields).filter((k) => ['name', 'last_fed_at', 'last_pat_at'].includes(k));
+  if (!keys.length) return getRoomPet(code);
+  db.prepare(`UPDATE room_pets SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE room_code = ?`).run(...keys.map((k) => fields[k]), code);
+  return getRoomPet(code);
+}
+
 // ---- 📝 Room notes ----
 function getRoomNotes(code) {
   const row = db.prepare('SELECT text, updated_at, updated_by, version FROM room_notes WHERE room_code = ?').get(code);
@@ -3005,6 +3030,7 @@ const deleteRoomCascade = db.transaction((code) => {
   db.prepare('DELETE FROM room_cohosts WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM mod_log WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM room_notes WHERE room_code = ?').run(code);
+  db.prepare('DELETE FROM room_pets WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM scheduled_messages WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM room_notify_prefs WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM room_invite_uses WHERE token IN (SELECT token FROM room_invites WHERE room_code = ?)').run(code);
@@ -3321,6 +3347,10 @@ function getAccountByStreamKey(key) {
 }
 
 module.exports = {
+  getRoomPet,
+  adoptRoomPet,
+  addRoomPetXp,
+  setRoomPet,
   pickWhoSaidMessage,
   getRoomNotes,
   saveRoomNotes,

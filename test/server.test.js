@@ -10056,3 +10056,39 @@ describe('Valk Daily room board (2026-12-01)', () => {
     } finally { await s.stop(); }
   });
 });
+
+describe('room pet (2026-12-01)', () => {
+  test('/adopt, /feed cooldown, chat xp throttle, /pat, host-only /petname, growth announcement', async () => {
+    const { ws: host, code } = await joinRoom('PetHost');
+    const kid = await joinExistingRoom('PetKid', code);
+    send(kid, { type: 'message', text: '/pet' });
+    assert.match((await waitFor(kid, (m) => m.type === 'message' && /No room pet yet/.test(m.text))).text, /adopt/);
+    send(host, { type: 'message', text: '/adopt dragon' });
+    const adopted = await waitFor(kid, (m) => m.type === 'message' && /adopted a mystery egg/.test(m.text));
+    const name = adopted.text.match(/Its name is ([^.]+)\./)[1];
+    send(kid, { type: 'message', text: '/pet' });
+    assert.match((await waitFor(kid, (m) => m.type === 'message' && m.text.startsWith('🥚'))).text, new RegExp(`${name} the egg — Lv 1 \\(0 xp`));
+    send(kid, { type: 'message', text: '/feed' });
+    assert.match((await waitFor(host, (m) => m.type === 'message' && /fed /.test(m.text))).text, /\+5 xp/);
+    send(kid, { type: 'message', text: '/feed' });
+    assert.match((await waitFor(kid, (m) => m.type === 'message' && /feed again in/.test(m.text))).text, /min/);
+    await sleep(6500); // spam limit
+    send(kid, { type: 'message', text: 'hello pet!' });
+    send(kid, { type: 'message', text: 'second message right away (no extra xp)' });
+    send(host, { type: 'message', text: 'hi from the host' });
+    await sleep(400);
+    send(host, { type: 'message', text: '/pat' });
+    await waitFor(kid, (m) => m.type === 'message' && /patted/.test(m.text));
+    send(kid, { type: 'message', text: '/petname Sneaky' });
+    assert.match((await waitFor(kid, (m) => m.type === 'message' && /Only the host/.test(m.text))).text, /rename/);
+    await sleep(6500);
+    send(host, { type: 'message', text: '/petname Sparkle' });
+    await waitFor(kid, (m) => m.type === 'message' && /renamed the room pet to Sparkle/.test(m.text));
+    send(host, { type: 'message', text: '/pet' });
+    const status = await waitFor(kid, (m) => m.type === 'message' && /Sparkle the/.test(m.text));
+    // 5 (feed) + 1 (kid chat, once) + 1 (host chat) + 2 (pat) = 9 xp
+    assert.match(status.text, /\(9 xp/, status.text);
+    assert.match(status.text, /100% full|9\d% full/);
+    host.close(); kid.close();
+  });
+});

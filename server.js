@@ -7772,7 +7772,98 @@ function checkChatQuizAnswer(code, room, ws, text) {
   setTimeout(() => quizSystem(code, `🏆 **${ws.profile.name}** got it in ${secs}s! The answer was **${q.reveal}**. (${wins} quiz win${wins === 1 ? '' : 's'} in this room)`, { quizWinner: ws.profile.name }), 50);
 }
 
-function resolveServerCommand(text, room = null, code = null) {
+// 🐣 Room pet: /adopt hatches an egg for the room. It grows from everyone chatting (1 xp per
+// person per 30s), /feed (+5, once an hour each) and /pat (+2, once every 10 min each). Its tummy
+// empties over a day; hungry pets are just sad, never sick. Stage + emoji come from xp.
+const PET_SPECIES = {
+  dragon: ['🥚', '🐣', '🦎', '🐲', '🐉'], cat: ['🥚', '🐱', '🐈', '🐆', '🦁'], bird: ['🥚', '🐣', '🐥', '🐦', '🦅'],
+  ocean: ['🥚', '🐟', '🐠', '🐬', '🐋'], bunny: ['🥚', '🐰', '🐇', '🦘', '🦄'], pup: ['🥚', '🐶', '🐕', '🐺', '🦊'],
+};
+const PET_STAGES = [0, 20, 120, 400, 1200];
+const PET_STAGE_NAMES = ['egg', 'baby', 'kid', 'grown-up', 'legend'];
+const PET_NAMES = ['Sprout', 'Pixel', 'Mochi', 'Biscuit', 'Nova', 'Pebble', 'Comet', 'Waffles', 'Ziggy', 'Bubbles', 'Noodle', 'Sparky'];
+function petStage(xp) { let s = 0; for (let i = 0; i < PET_STAGES.length; i++) if (xp >= PET_STAGES[i]) s = i; return s; }
+function petFullness(pet) { return Math.max(0, Math.round(100 - (Date.now() - (pet.last_fed_at || 0)) / 3600000 * 4)); }
+function petLine(pet) {
+  const st = petStage(pet.xp);
+  const emoji = (PET_SPECIES[pet.species] || PET_SPECIES.dragon)[st];
+  const full = petFullness(pet);
+  const mood = full >= 70 ? '😊 happy' : full >= 35 ? '🙂 okay' : full > 0 ? '😕 getting hungry' : '😢 very hungry — /feed me!';
+  const next = PET_STAGES[st + 1];
+  const grow = next ? ` · ${next - pet.xp} xp to grow` : ' · fully grown!';
+  return `${emoji} ${pet.name} the ${PET_STAGE_NAMES[st]} — Lv ${st + 1} (${pet.xp} xp${grow}) · 🍎 ${full}% full · ${mood}`;
+}
+function petAnnounceGrowth(code, before, after) {
+  if (!after || petStage(after.xp) <= petStage(before)) return;
+  const st = petStage(after.xp);
+  const emoji = (PET_SPECIES[after.species] || PET_SPECIES.dragon)[st];
+  broadcastRoom(code, { type: 'system', text: st === 1 ? `🐣 The egg hatched! Say hi to ${after.name} ${emoji}` : `🎉 ${after.name} grew into a ${PET_STAGE_NAMES[st]}! ${emoji}`, at: Date.now(), pet: true });
+}
+function roomPetCommand(text, room, code, ws) {
+  if (!code || !ws) return null;
+  const m = text.match(/^\/(adopt|pet|feed|pat|petname)\b\s*(.*)$/i);
+  if (!m) return null;
+  const cmd = m[1].toLowerCase();
+  const arg = m[2].trim();
+  let pet = db.getRoomPet(code);
+  if (cmd === 'adopt') {
+    if (pet) return { kind: 'roll', text: `🐾 This room already has a pet: ${petLine(pet)}` };
+    const kinds = Object.keys(PET_SPECIES);
+    const species = kinds.includes(arg.toLowerCase()) ? arg.toLowerCase() : kinds[crypto.randomInt(kinds.length)];
+    pet = db.adoptRoomPet(code, species, PET_NAMES[crypto.randomInt(PET_NAMES.length)]);
+    return { kind: 'roll', text: `🥚 adopted a mystery egg for the room! Its name is ${pet.name}. Chat, /feed and /pat to help it hatch and grow.` };
+  }
+  if (!pet) return { kind: 'roll', text: '🐾 No room pet yet — type /adopt to get an egg!' };
+  if (cmd === 'pet') return { kind: 'roll', text: petLine(pet) };
+  room.petCooldown = room.petCooldown || new Map();
+  const who = ws.accountId || `name:${ws.profile.name}`;
+  if (cmd === 'feed') {
+    const key = `feed|${who}`;
+    const wait = (room.petCooldown.get(key) || 0) + 3600000 - Date.now();
+    if (wait > 0) return { kind: 'roll', text: `🍎 ${pet.name} is still munching your last snack — you can feed again in ${Math.ceil(wait / 60000)} min.` };
+    room.petCooldown.set(key, Date.now());
+    const before = pet.xp;
+    db.setRoomPet(code, { last_fed_at: Date.now() });
+    pet = db.addRoomPetXp(code, 5);
+    setTimeout(() => petAnnounceGrowth(code, before, pet), 100);
+    const snack = ['🍎', '🍓', '🥕', '🍪', '🍌', '🧀', '🐟', '🍉'][crypto.randomInt(8)];
+    return { kind: 'roll', text: `${snack} fed ${pet.name}! Yum! (+5 xp) — ${petLine(pet)}` };
+  }
+  if (cmd === 'pat') {
+    const key = `pat|${who}`;
+    const wait = (room.petCooldown.get(key) || 0) + 600000 - Date.now();
+    if (wait > 0) return { kind: 'roll', text: `🤗 ${pet.name} loved that — pat again in ${Math.ceil(wait / 60000)} min.` };
+    room.petCooldown.set(key, Date.now());
+    const before = pet.xp;
+    pet = db.addRoomPetXp(code, 2);
+    setTimeout(() => petAnnounceGrowth(code, before, pet), 100);
+    return { kind: 'roll', text: `🤗 patted ${pet.name} (+2 xp) ${['💕', '✨', '😸', '🎶'][crypto.randomInt(4)]}` };
+  }
+  if (cmd === 'petname') {
+    const dbRoom = db.getRoom(code);
+    if (!isRoomMod(dbRoom, ws)) return { kind: 'roll', text: '🐾 Only the host can rename the room pet.' };
+    const name = arg.replace(/[^\p{L}\p{N} '\-]/gu, '').trim().slice(0, 20);
+    if (!name) return { kind: 'roll', text: '🐾 Try /petname Sparkle' };
+    pet = db.setRoomPet(code, { name: applyWordFilter(dbRoom, name) });
+    return { kind: 'roll', text: `🐾 renamed the room pet to ${pet.name}!` };
+  }
+  return null;
+}
+// Called for each normal chat message: the pet gets a little xp (1 per person per 30s).
+function petChatXp(code, room, ws) {
+  const pet = db.getRoomPet(code);
+  if (!pet) return;
+  room.petChatAt = room.petChatAt || new Map();
+  const who = ws.accountId || `name:${ws.profile.name}`;
+  if (Date.now() - (room.petChatAt.get(who) || 0) < 30000) return;
+  room.petChatAt.set(who, Date.now());
+  const after = db.addRoomPetXp(code, 1);
+  petAnnounceGrowth(code, pet.xp, after);
+}
+
+function resolveServerCommand(text, room = null, code = null, ws = null) {
+  const pc = roomPetCommand(text, room, code, ws);
+  if (pc) return pc;
   const cq = chatQuizCommand(text, room, code);
   if (cq) return cq;
   const ng = numberGameCommand(text, room);
@@ -13140,7 +13231,7 @@ wss.on('connection', (ws, req) => {
       let meta = null;
       let secret = null;
       if (!msg.mediaType && !msg.gifId) {
-        const cmd = resolveServerCommand(text, room, ws.room);
+        const cmd = resolveServerCommand(text, room, ws.room, ws);
         if (cmd) { text = cmd.text; kind = cmd.kind; meta = cmd.meta || null; secret = cmd.secret != null ? cmd.secret : null; }
       }
       // A GIF from the GIF picker arrives as just its GIPHY id; the URL is built here.
@@ -13208,6 +13299,7 @@ wss.on('connection', (ws, req) => {
       pushNewMessage(ws.room, entry);
       pushMentionNotifications(ws.room, entry, ws.accountId || null);
       if (!kind && !mediaType) checkChatQuizAnswer(ws.room, room, ws, entry.text);
+      if (!kind) petChatXp(ws.room, room, ws);
       return;
     }
 
