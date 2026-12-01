@@ -6294,7 +6294,129 @@ function numberGameCommand(text, room) {
   return { kind: 'roll', text: `🎯 guessed ${n} — ${n < game.secret ? 'higher ⬆️' : 'lower ⬇️'} (it's ${game.lo}–${game.hi})` };
 }
 
-function resolveServerCommand(text, room = null) {
+// 🧠 Chat quizzes (/scramble, /mathrace, /emojiquiz): Valk posts a puzzle and the first person
+// to type the answer as a normal message wins a point on the room's 'chatquiz' leaderboard.
+// One puzzle per room at a time, kept in memory (room.chatQuiz); a hint comes after 30s and the
+// answer is revealed after 2 minutes if nobody gets it. /skip reveals it straight away.
+const QUIZ_HINT_MS = 30 * 1000;
+const QUIZ_TTL_MS = 2 * 60 * 1000;
+const SCRAMBLE_WORDS = [
+  'planet', 'rocket', 'garden', 'pirate', 'castle', 'dragon', 'jungle', 'pencil', 'rabbit', 'winter',
+  'summer', 'puzzle', 'guitar', 'banana', 'cookie', 'pickle', 'turtle', 'monkey', 'wizard', 'island',
+  'basket', 'candle', 'button', 'carrot', 'circle', 'dinner', 'forest', 'friend', 'hammer', 'kitten',
+  'ladder', 'magnet', 'meadow', 'mirror', 'museum', 'orange', 'parrot', 'pepper', 'pillow', 'pocket',
+  'potato', 'puppet', 'school', 'silver', 'spider', 'sunset', 'tomato', 'travel', 'violin', 'window',
+  'balloon', 'blanket', 'cabbage', 'captain', 'chicken', 'dolphin', 'diamond', 'example', 'feather', 'freedom',
+  'gallery', 'giraffe', 'harvest', 'kitchen', 'lantern', 'library', 'machine', 'monster', 'morning', 'mystery',
+  'octopus', 'painter', 'pancake', 'penguin', 'picture', 'popcorn', 'pumpkin', 'rainbow', 'sandals', 'science',
+  'snowman', 'spinach', 'sticker', 'teacher', 'thunder', 'tornado', 'trumpet', 'unicorn', 'vampire', 'volcano',
+  'weekend', 'whistle', 'airplane', 'backpack', 'birthday', 'blizzard', 'building', 'champion', 'computer', 'dinosaur',
+  'elephant', 'emerald', 'fireworks', 'football', 'hamburger', 'keyboard', 'lollipop', 'marathon', 'mountain', 'notebook',
+  'pineapple', 'treasure', 'umbrella', 'vacation', 'skeleton', 'sandwich', 'scissors', 'starfish', 'sunflower', 'waterfall',
+];
+const EMOJI_QUIZ = [
+  ['🕷️🧑', 'a superhero', ['spiderman', 'spider man']], ['❄️👸', 'a movie', ['frozen']],
+  ['🦁👑', 'a movie', ['the lion king', 'lion king']], ['🧽🟨🍍', 'a cartoon', ['spongebob', 'spongebob squarepants']],
+  ['⭐⚔️', 'a movie series', ['star wars']], ['🧙‍♂️💍🌋', 'a movie series', ['lord of the rings', 'the lord of the rings']],
+  ['🏴‍☠️🦜🌊', 'a word', ['pirate', 'pirates']], ['🍕🇮🇹', 'a food', ['pizza']], ['🦈🎵', 'a song', ['baby shark']],
+  ['🐼🥋', 'a movie', ['kung fu panda']], ['🚗⚡', 'a movie character', ['lightning mcqueen', 'cars']],
+  ['🐠🔍', 'a movie', ['finding nemo', 'finding dory']], ['👻👻👻🚫', 'a movie', ['ghostbusters']],
+  ['🧊🏰👨‍👩‍👧', 'a game', ['minecraft']], ['🍄👨‍🔧', 'a game character', ['mario', 'super mario']],
+  ['🦔💨', 'a game character', ['sonic', 'sonic the hedgehog']], ['🔵🦔', 'a game character', ['sonic', 'sonic the hedgehog']],
+  ['🐉🔥🐲', 'a word', ['dragon', 'dragons']], ['🌧️🌈', 'a word', ['rainbow']], ['🌞🌻', 'a flower', ['sunflower']],
+  ['🎃👻🍬', 'a holiday', ['halloween']], ['🎄🎅🎁', 'a holiday', ['christmas']], ['🐰🥚', 'a holiday', ['easter']],
+  ['🍿🎬', 'a place', ['cinema', 'movies', 'movie theater', 'movie theatre']], ['🏖️☀️🌊', 'a place', ['beach']],
+  ['🔥🚒', 'a job', ['firefighter', 'fireman']], ['👨‍🍳🍳', 'a job', ['chef', 'cook']], ['👩‍🚀🚀', 'a job', ['astronaut']],
+  ['🐝🍯', 'a food', ['honey']], ['🍩☕', 'a snack', ['donut', 'doughnut', 'coffee and donut']],
+  ['🌙🚶‍♂️', 'a dance move', ['moonwalk']], ['🦖🏞️', 'a movie', ['jurassic park', 'jurassic world']],
+  ['🧸📖', 'a word', ['bedtime story', 'storybook']], ['🐸👑', 'a fairy tale', ['the frog prince', 'frog prince']],
+  ['🥶🧊🏔️', 'a word', ['cold', 'freezing', 'ice', 'glacier']], ['🎂🕯️🎉', 'a day', ['birthday']],
+  ['⚡👓🧙', 'a movie series', ['harry potter']], ['🕸️🦇🌃', 'a superhero', ['batman']],
+  ['🐟🍚🥢', 'a food', ['sushi']], ['🌮🌮🌮', 'a food', ['tacos', 'taco']], ['🍫🏭', 'a movie', ['charlie and the chocolate factory', 'willy wonka', 'wonka']],
+  ['🤖❤️🌱', 'a movie', ['wall-e', 'walle', 'wall e']], ['👸🍎😴', 'a fairy tale', ['snow white']],
+];
+function quizNorm(s) { return String(s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function scrambleWord(w) {
+  for (let tries = 0; tries < 20; tries++) {
+    const a = w.split('');
+    for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+    const out = a.join('');
+    if (out !== w) return out;
+  }
+  return w.split('').reverse().join('');
+}
+function makeMathQuestion() {
+  const op = ['+', '−', '×'][crypto.randomInt(3)];
+  let a, b, ans;
+  if (op === '+') { a = crypto.randomInt(12, 90); b = crypto.randomInt(12, 90); ans = a + b; }
+  else if (op === '−') { a = crypto.randomInt(30, 120); b = crypto.randomInt(5, a); ans = a - b; }
+  else { a = crypto.randomInt(3, 13); b = crypto.randomInt(3, 13); ans = a * b; }
+  return { prompt: `${a} ${op} ${b}`, answer: String(ans) };
+}
+function clearQuizTimers(q) { if (q) { clearTimeout(q.hintTimer); clearTimeout(q.endTimer); } }
+function quizSystem(code, text, extra = {}) {
+  broadcastRoom(code, { type: 'system', text, at: Date.now(), quiz: true, ...extra });
+}
+function startChatQuiz(code, room, type) {
+  let q;
+  if (type === 'scramble') {
+    const word = SCRAMBLE_WORDS[crypto.randomInt(SCRAMBLE_WORDS.length)];
+    q = { type, answers: [word], reveal: word.toUpperCase(),
+      text: `🔤 Unscramble this word: **${scrambleWord(word).toUpperCase()}** — first to type it wins!`,
+      hint: `💡 Hint: it starts with **${word[0].toUpperCase()}** and has ${word.length} letters.` };
+  } else if (type === 'math') {
+    const m = makeMathQuestion();
+    q = { type, answers: [m.answer], reveal: m.answer, text: `➗ Math race: what is **${m.prompt}**? First correct answer wins!`,
+      hint: `💡 Hint: the answer has ${m.answer.length} digit${m.answer.length === 1 ? '' : 's'} and ends in ${m.answer.slice(-1)}.` };
+  } else {
+    const [emoji, what, answers] = EMOJI_QUIZ[crypto.randomInt(EMOJI_QUIZ.length)];
+    q = { type, answers, reveal: answers[0], text: `🧩 Emoji quiz — guess ${what}: ${emoji}`,
+      hint: `💡 Hint: it starts with **${answers[0][0].toUpperCase()}** (${answers[0].replace(/[a-z0-9]/gi, '_').replace(/_/g, '_ ').trim()})` };
+  }
+  q.answersNorm = q.answers.map(quizNorm);
+  q.startedAt = Date.now();
+  q.hintTimer = setTimeout(() => { if (room.chatQuiz === q) quizSystem(code, q.hint); }, QUIZ_HINT_MS);
+  q.endTimer = setTimeout(() => {
+    if (room.chatQuiz !== q) return;
+    room.chatQuiz = null;
+    quizSystem(code, `⏰ Nobody got it! The answer was **${q.reveal}**.`);
+  }, QUIZ_TTL_MS);
+  room.chatQuiz = q;
+  return q;
+}
+// Returns a command result for /scramble, /mathrace, /emojiquiz, /skip, or null.
+function chatQuizCommand(text, room, code) {
+  if (!room || !code) return null;
+  const m = text.match(/^\/(scramble|mathrace|math|emojiquiz|skip)\s*$/i);
+  if (!m) return null;
+  const cmd = m[1].toLowerCase();
+  if (cmd === 'skip') {
+    const q = room.chatQuiz;
+    if (!q) return { kind: 'roll', text: '🧠 There’s no quiz going — start one with /scramble, /mathrace or /emojiquiz' };
+    clearQuizTimers(q);
+    room.chatQuiz = null;
+    return { kind: 'roll', text: `🧠 skipped the quiz — the answer was **${q.reveal}**` };
+  }
+  if (room.chatQuiz) return { kind: 'roll', text: `🧠 A quiz is already going! ${room.chatQuiz.text.replace(/ — first.*$| First correct.*$/, '')} (or /skip)` };
+  const type = cmd === 'scramble' ? 'scramble' : cmd === 'emojiquiz' ? 'emoji' : 'math';
+  const q = startChatQuiz(code, room, type);
+  return { kind: 'roll', text: q.text };
+}
+// Called for every normal chat message: did it answer the room's quiz?
+function checkChatQuizAnswer(code, room, ws, text) {
+  const q = room && room.chatQuiz;
+  if (!q || !text || text.startsWith('/')) return;
+  if (!q.answersNorm.includes(quizNorm(text))) return;
+  clearQuizTimers(q);
+  room.chatQuiz = null;
+  const secs = ((Date.now() - q.startedAt) / 1000).toFixed(1);
+  const wins = db.addLeaderboardPoint(code, 'chatquiz', ws.profile.name, ws.accountId || null);
+  setTimeout(() => quizSystem(code, `🏆 **${ws.profile.name}** got it in ${secs}s! The answer was **${q.reveal}**. (${wins} quiz win${wins === 1 ? '' : 's'} in this room)`, { quizWinner: ws.profile.name }), 50);
+}
+
+function resolveServerCommand(text, room = null, code = null) {
+  const cq = chatQuizCommand(text, room, code);
+  if (cq) return cq;
   const ng = numberGameCommand(text, room);
   if (ng) return ng;
   const roll = text.match(/^\/roll(?:\s+(\d*)d(\d+))?\s*$/i);
@@ -10904,7 +11026,7 @@ wss.on('connection', (ws, req) => {
       let meta = null;
       let secret = null;
       if (!msg.mediaType && !msg.gifId) {
-        const cmd = resolveServerCommand(text, room);
+        const cmd = resolveServerCommand(text, room, ws.room);
         if (cmd) { text = cmd.text; kind = cmd.kind; meta = cmd.meta || null; secret = cmd.secret != null ? cmd.secret : null; }
       }
       // A GIF from the GIF picker arrives as just its GIPHY id; the URL is built here.
@@ -10970,6 +11092,7 @@ wss.on('connection', (ws, req) => {
       broadcastRoom(ws.room, entry);
       pushNewMessage(ws.room, entry);
       pushMentionNotifications(ws.room, entry, ws.accountId || null);
+      if (!kind && !mediaType) checkChatQuizAnswer(ws.room, room, ws, entry.text);
       return;
     }
 

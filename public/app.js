@@ -3314,8 +3314,20 @@ function renderSeenBy() {
 
 function renderSystem(data) {
   const el = document.createElement('div');
-  el.className = 'system' + (data.presence ? ' presence-system' : '');
-  el.textContent = data.text;
+  el.className = 'system' + (data.presence ? ' presence-system' : '') + (data.quiz ? ' quiz-system' : '');
+  if (data.quiz) {
+    // Chat quiz lines use **bold** for the answer/winner (built safely from text pieces).
+    String(data.text).split('**').forEach((part, i) => {
+      if (!part) return;
+      if (i % 2) { const b = document.createElement('strong'); b.textContent = part; el.appendChild(b); }
+      else el.appendChild(document.createTextNode(part));
+    });
+    if (data.quizWinner && myProfile && data.quizWinner === myProfile.name && !data.history && typeof playScreenEffect === 'function') {
+      playScreenEffect('confetti');
+    }
+  } else {
+    el.textContent = data.text;
+  }
   messagesEl.appendChild(el);
   maybeScrollToBottom();
 }
@@ -7098,6 +7110,9 @@ const FUN_ITEMS = [
   ['📺', 'Watch together', '/watch ', false],
   ['⏳', 'Countdown', '/countdown 5m ', false],
   ['🎯', 'Number game', '/numbergame', true],
+  ['🔤', 'Word scramble', '/scramble', true],
+  ['➗', 'Math race', '/mathrace', true],
+  ['🧩', 'Emoji quiz', '/emojiquiz', true],
   ['🧊', 'Icebreaker', '/icebreaker', true],
   ['🤔', 'Would you rather', '/wyr', true],
   ['🎲', 'Roll a die', '/roll', true],
@@ -9749,8 +9764,9 @@ function flushOutbox(code) {
 
 
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
-const WHATS_NEW_VERSION = '2026-11-19';
+const WHATS_NEW_VERSION = '2026-11-30';
 const WHATS_NEW = [
+  ['🧠', 'Chat quiz games', '/scramble (unscramble a word), /mathrace (quick maths) and /emojiquiz (guess it from emojis). First to type the answer wins a point on the room board!'],
   ['🔫', 'Reload: 4 new guns', 'Twinbore (break-open shotgun), Quarrel (crossbow), Triad (3-round burst) and Buzzsaw (minigun that spins up), each with its own hand-made reload. /play reload'],
   ['🧨', 'Reload: Arms Race', 'A longer Gun Game: work through all 13 weapons in a row, pistol to knife.'],
   ['🔤', 'Text styles', '/mock nO wAy, /upside flip it, /bubble ⓗⓘ, /tiny ᵖˢˢᵗ, /wide ｖｉｂｅｓ, /clap this 👏 is 👏 it'],
@@ -10047,7 +10063,7 @@ const GAME_LABELS = {
   'gw-straight': '🔺 Geometry Wave (straight)', 'tictactoe-tictactoe': '⭕ Tic-Tac-Toe', 'tictactoe-connect4': '🔴 Connect Four',
   'mines-easy': '💣 Minesweeper (easy)', 'mines-medium': '💣 Minesweeper (medium)', 'mines-hard': '💣 Minesweeper (hard)',
   'memory-easy': '🧠 Memory Match (easy)', 'memory-medium': '🧠 Memory Match (medium)', 'memory-hard': '🧠 Memory Match (hard)',
-  echo: '🔁 Echo (in a row)',
+  echo: '🔁 Echo (in a row)', chatquiz: '🧠 Chat quizzes (wins)',
   'sudoku-easy': '🧩 Sudoku (easy)', 'sudoku-medium': '🧩 Sudoku (medium)', 'sudoku-hard': '🧩 Sudoku (hard)',
 };
 // Leaderboards that store a time as 100000 − tenths of a second (lower time = higher score).
@@ -10550,6 +10566,10 @@ const SLASH_COMMANDS = [
   ['/poll', 'Lunch? pizza, tacos, sushi', 'Quick poll'],
   ['/icebreaker', '', 'A random question to get people talking'],
   ['/numbergame', '', 'Room guesses Valk’s secret number (then /guess 50)'],
+  ['/scramble', '', 'Unscramble a word — first to type it wins'],
+  ['/mathrace', '', 'Quick maths — first correct answer wins'],
+  ['/emojiquiz', '', 'Guess the movie/game/word from emojis'],
+  ['/skip', '', 'Give up on the current quiz (shows the answer)'],
   ['/guess', '50', 'Guess in the number game'],
   ['/wyr', '', 'Random "Would you rather…" poll'],
   ['/play', 'typerace', 'Invite the room to a game'],

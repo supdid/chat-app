@@ -1862,6 +1862,23 @@ function bumpLeaderboard(code, game, name, score, accountId = null) {
   return finalName;
 }
 
+// Adds one point to a counting leaderboard (e.g. chat quiz wins) and returns the new total. Uses
+// the same name protection as bumpLeaderboard (a guest can't score onto an account's row).
+function addLeaderboardPoint(code, game, name, accountId = null) {
+  let finalName = String(name);
+  const owned = db.prepare('SELECT owner_account_id FROM leaderboard WHERE room_code = ? AND game = ? AND name = ?').get(code, game, finalName);
+  let ownerId = owned && owned.owner_account_id ? owned.owner_account_id : null;
+  if (!ownerId) {
+    const registered = getAccountByUsername(finalName);
+    if (registered) ownerId = registered.id;
+  }
+  if (ownerId && ownerId !== accountId) finalName = `${finalName.slice(0, 40)} (guest)`;
+  const row = db.prepare('SELECT score FROM leaderboard WHERE room_code = ? AND game = ? AND name = ?').get(code, game, finalName);
+  const next = (row ? row.score : 0) + 1;
+  bumpLeaderboard(code, game, String(name), next, accountId);
+  return next;
+}
+
 // ---- Fight for Glory PvP win streak (global, not room-scoped — Online Play is always one shared
 // lobby across every room, same reasoning as bb-join's own GLOBAL-LOBBY fallback) ----
 // Unlike every other leaderboard in this app (client-reported best score, room-scoped), a streak
@@ -3256,6 +3273,7 @@ function getAccountByStreamKey(key) {
 }
 
 module.exports = {
+  addLeaderboardPoint,
   getRecentRoomVisitors,
   setRoomIcon,
   setRoomListed,

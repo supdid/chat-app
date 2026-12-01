@@ -3308,3 +3308,15 @@ body:has(#chat-screen:not(.hidden)) .promo-tab { display: none; }
 .promo-card input { width: 100%; margin: 0.8rem 0 0.6rem; box-sizing: border-box; text-align: center; }
 .promo-actions { display: flex; gap: 0.5rem; justify-content: center; }
 .promo-actions button { flex: 1; }
+
+/* 🧠 Chat quiz lines (/scramble, /mathrace, /emojiquiz) */
+.system.quiz-system {
+  color: var(--text, inherit);
+  background: rgba(124, 92, 255, 0.12);
+  border: 1px solid rgba(124, 92, 255, 0.35);
+  border-radius: 12px;
+  padding: 6px 12px;
+  margin: 6px auto;
+  max-width: min(560px, 92%);
+}
+.system.quiz-system strong { letter-spacing: 0.04em; }

@@ -9051,3 +9051,41 @@ describe('Reload online 1v1', () => {
     host.close();
   });
 });
+
+describe('chat quiz games (2026-11-30)', () => {
+  test('/mathrace: first correct typed answer wins a point; /scramble and /emojiquiz reveal on /skip', async () => {
+    const { ws: a, code } = await joinRoom('QuizA');
+    const b = await joinExistingRoom('QuizB', code);
+    for (let round = 1; round <= 2; round++) {
+      send(a, { type: 'message', text: '/mathrace' });
+      const q = await waitFor(b, (m) => m.type === 'message' && m.kind === 'roll' && /Math race/.test(m.text));
+      const [, x, op, y] = q.text.match(/\*\*(\d+) ([+−×]) (\d+)\*\*/);
+      const ans = op === '+' ? +x + +y : op === '−' ? x - y : x * y;
+      send(a, { type: 'message', text: String(ans + 1) }); // wrong answer: nothing happens
+      await sleep(300);
+      send(b, { type: 'message', text: ` ${ans} ` });
+      const win = await waitFor(a, (m) => m.type === 'system' && m.quiz && m.quizWinner);
+      assert.equal(win.quizWinner, 'QuizB');
+      assert.match(win.text, new RegExp(`\\(${round} quiz win`));
+      await sleep(350);
+    }
+    send(a, { type: 'message', text: '/scramble' });
+    const sc = await waitFor(b, (m) => m.type === 'message' && /Unscramble/.test(m.text));
+    const letters = sc.text.match(/\*\*([A-Z]+)\*\*/)[1];
+    send(b, { type: 'message', text: '/emojiquiz' });
+    assert.match((await waitFor(b, (m) => m.type === 'message' && /already going/.test(m.text))).text, /Unscramble/);
+    await sleep(350);
+    send(a, { type: 'message', text: '/skip' });
+    const skip = await waitFor(b, (m) => m.type === 'message' && /skipped the quiz/.test(m.text));
+    const word = skip.text.match(/\*\*([A-Z]+)\*\*/)[1];
+    assert.equal([...word].sort().join(''), [...letters].sort().join(''), 'the answer uses the same letters');
+    assert.notEqual(word, letters);
+    await sleep(350);
+    send(a, { type: 'message', text: '/emojiquiz' });
+    await waitFor(b, (m) => m.type === 'message' && /Emoji quiz/.test(m.text));
+    await sleep(350);
+    send(b, { type: 'message', text: '/skip' });
+    await waitFor(a, (m) => m.type === 'message' && /skipped the quiz — the answer was \*\*.+\*\*/.test(m.text));
+    a.close(); b.close();
+  });
+});
