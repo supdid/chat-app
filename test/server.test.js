@@ -10322,3 +10322,59 @@ describe('time capsules (2026-12-01)', () => {
     a.close(); b.close();
   });
 });
+
+describe('Snowball Duel (2026-12-01)', () => {
+  test('vs Valk Bot: rounds resolve, first to 3 with a lead wins, practice stays off the board', async () => {
+    const s = await startTestServer({ BOT_THINK_MS: '5' }, 3263);
+    try {
+      const w = await new Promise((res) => { const x = new WebSocket('ws://localhost:3263'); x.on('open', () => res(x)); });
+      send(w, { type: 'sb-join', code: 'SNOWB', name: 'Frosty' });
+      await waitFor(w, (m) => m.type === 'sb-init');
+      send(w, { type: 'sb-add-bot' });
+      await waitFor(w, (m) => m.type === 'sb-state' && m.hasBot);
+      await sleep(100);
+      send(w, { type: 'sb-start' });
+      let st = await waitFor(w, (m) => m.type === 'sb-state' && m.phase === 'playing');
+      let rounds = 0;
+      while (st.phase === 'playing' && rounds < 200) {
+        const round = st.round;
+        const next = waitFor(w, (m) => m.type === 'sb-state' && (m.phase !== 'playing' || m.round > round), 5000);
+        send(w, { type: 'sb-pick', round, throw: rounds % 3, stand: (rounds * 2) % 3 });
+        st = await next; rounds += 1;
+        if (st.last) for (const p of st.last.picks) assert.ok([0, 1, 2].includes(p.throw) && [0, 1, 2].includes(p.stand));
+      }
+      assert.equal(st.phase, 'over');
+      const hits = st.players.map((p) => p.hits).sort((a, b) => b - a);
+      assert.ok(hits[0] >= 3 && hits[0] > hits[1], JSON.stringify(st.players));
+      send(w, { type: 'sb-leaderboard' });
+      assert.deepEqual((await waitFor(w, (m) => m.type === 'sb-leaderboard-result')).scores, []);
+      w.close();
+    } finally { await s.stop(); }
+  });
+  test('two players: picks stay secret until both are in, a hit is where they stood', async () => {
+    const s = await startTestServer({}, 3264);
+    try {
+      const conn = () => new Promise((res) => { const x = new WebSocket('ws://localhost:3264'); x.on('open', () => res(x)); });
+      const a = await conn(); const b = await conn();
+      send(a, { type: 'sb-join', code: 'SNOWC', name: 'Ana' });
+      const aId = (await waitFor(a, (m) => m.type === 'sb-init')).id;
+      send(b, { type: 'sb-join', code: 'SNOWC', name: 'Ben' });
+      await waitFor(b, (m) => m.type === 'sb-init');
+      await sleep(100);
+      send(a, { type: 'sb-start' });
+      const st = await waitFor(b, (m) => m.type === 'sb-state' && m.phase === 'playing');
+      const readySeen = waitFor(b, (m) => m.type === 'sb-state' && m.players.find((p) => p.id === aId).ready);
+      send(a, { type: 'sb-pick', round: st.round, throw: 2, stand: 0 });
+      const mid = await readySeen;
+      assert.equal(mid.last, null, 'nothing revealed after only one pick');
+      assert.ok(!JSON.stringify(mid).includes('"throw"'), 'no picks leak');
+      const resolved = waitFor(a, (m) => m.type === 'sb-state' && m.last && m.last.round === st.round);
+      send(b, { type: 'sb-pick', round: st.round, throw: 0, stand: 2 });
+      const r = await resolved;
+      const pa = r.last.picks.find((p) => p.id === aId); const pb = r.last.picks.find((p) => p.id !== aId);
+      assert.equal(pa.hit, true, 'Ana threw right, Ben stood right'); assert.equal(pb.hit, true, 'Ben threw left, Ana stood left');
+      assert.deepEqual(r.players.map((p) => p.hits), [1, 1]);
+      a.close(); b.close();
+    } finally { await s.stop(); }
+  });
+});

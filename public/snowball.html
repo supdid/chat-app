@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Snowball Duel</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="snowball.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b1a30">
+</head>
+<body>
+  <a id="back-link" href="index.html">&larr; Back to chat</a>
+  <main id="app">
+    <h1>☃️ Snowball Duel</h1>
+    <p class="tagline">Each round, secretly pick where to <b>throw</b> and where to <b>stand</b>. Your snowball hits if it lands where they're standing! First to 3 hits wins.</p>
+    <div id="status" class="status" aria-live="polite">Connecting…</div>
+    <section id="field" class="field">
+      <div class="side-label"><span id="opp-name">Opponent</span> <span id="opp-hits" class="hits"></span></div>
+      <div id="opp-lanes" class="lanes" role="group" aria-label="Throw at a lane"></div>
+      <div class="mid-line">❄️ ❄️ ❄️</div>
+      <div id="my-lanes" class="lanes" role="group" aria-label="Stand in a lane"></div>
+      <div class="side-label"><span id="my-name">You</span> <span id="my-hits" class="hits"></span></div>
+    </section>
+    <div id="pick-help" class="pick-help">Tap a lane at the <b>top</b> to aim, and a lane at the <b>bottom</b> to stand in.</div>
+    <button id="throw-btn" class="primary hidden" type="button" disabled>❄️ Throw!</button>
+    <div id="lobby" class="controls">
+      <button id="start-btn" class="primary" type="button">Start game</button>
+      <button id="bot-btn" class="secondary" type="button">🤖 Play vs Valk Bot</button>
+      <button id="invite-btn" class="secondary" type="button">📣 Invite the chat room</button>
+    </div>
+    <section class="panel">
+      <h2>🏆 Most wins in this room</h2>
+      <ol id="leaderboard" class="list"><li class="muted">Loading…</li></ol>
+    </section>
+  </main>
+  <script src="error-report.js"></script>
+  <script src="snowball.js"></script>
+  <script src="update-prompt.js"></script>
+</body>
+</html>

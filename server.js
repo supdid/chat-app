@@ -7190,6 +7190,102 @@ function leaveMc(ws) {
   ws.mcRoom = null;
 }
 
+// ---- ☃️ Snowball Duel: each round both players secretly pick a lane to STAND in and a lane to
+// THROW at (left / middle / right). Your snowball hits if it goes where they're standing. Both
+// can hit in the same round. First to 3 hits wins (if both reach 3 together, keep going until
+// someone is ahead). Picks are hidden until both are in; a round auto-picks after SB_ROUND_MS.
+const SB_ROUND_MS = Number(process.env.SB_ROUND_MS) || 20000;
+const SB_TARGET = 3;
+function broadcastSb(code, data) {
+  const room = rooms.get(code);
+  if (!room || !room.sb) return;
+  const payload = JSON.stringify(data);
+  for (const client of room.sb.clients.keys()) if (client.readyState === client.OPEN) client.send(payload);
+}
+function sbState(g) {
+  return {
+    type: 'sb-state', phase: g.phase, round: g.round, roundEndsAt: g.roundEndsAt, last: g.last, winner: g.winner,
+    players: g.seats.map((p) => ({ id: p.id, name: p.name, hits: p.hits || 0, wins: p.wins, bot: !!p.isBot, left: !!p.left, ready: !!(g.picks && g.picks.has(p.id)) })),
+    watching: [...g.clients.values()].filter((c) => !g.seats.includes(c)).map((c) => c.name),
+    hasBot: g.seats.some((p) => p.isBot),
+  };
+}
+// Valk Bot remembers which lanes you like and leans the other way (with plenty of randomness).
+function sbBotPick(g, bot) {
+  const opp = g.seats.find((p) => p !== bot);
+  const hist = (opp && opp.history) || [];
+  const standCount = [1, 1, 1]; const throwCount = [1, 1, 1];
+  for (const h of hist.slice(-8)) { standCount[h.stand] += 1; throwCount[h.throw] += 1; }
+  const weighted = (w) => { const t = w.reduce((a, b) => a + b, 0); let r = Math.random() * t; for (let i = 0; i < 3; i++) { r -= w[i]; if (r <= 0) return i; } return 2; };
+  const throwAt = Math.random() < 0.6 ? weighted(standCount) : crypto.randomInt(3);
+  const stand = Math.random() < 0.6 ? weighted(throwCount.map((c) => 1 / c)) : crypto.randomInt(3);
+  return { throw: throwAt, stand };
+}
+function sbStartRound(code, g) {
+  clearTimeout(g.roundTimer);
+  g.round += 1;
+  g.picks = new Map();
+  g.roundEndsAt = Date.now() + SB_ROUND_MS;
+  const round = g.round;
+  for (const bot of g.seats.filter((p) => p.isBot)) {
+    setTimeout(() => {
+      if (g.phase !== 'playing' || g.round !== round || g.picks.has(bot.id)) return;
+      g.picks.set(bot.id, sbBotPick(g, bot));
+      if (!sbMaybeResolve(code, g)) broadcastSb(code, sbState(g));
+    }, botThinkMs());
+  }
+  g.roundTimer = setTimeout(() => {
+    if (g.phase !== 'playing' || g.round !== round) return;
+    for (const p of g.seats) if (!g.picks.has(p.id)) g.picks.set(p.id, { throw: crypto.randomInt(3), stand: crypto.randomInt(3), auto: true });
+    sbMaybeResolve(code, g);
+  }, SB_ROUND_MS);
+}
+// Returns true when it resolved the round (and already broadcast the new state).
+function sbMaybeResolve(code, g) {
+  if (g.phase !== 'playing' || g.seats.some((p) => !g.picks.has(p.id))) return false;
+  clearTimeout(g.roundTimer);
+  const [a, b] = g.seats;
+  const pa = g.picks.get(a.id); const pb = g.picks.get(b.id);
+  const aHit = pa.throw === pb.stand; const bHit = pb.throw === pa.stand;
+  if (aHit) a.hits += 1;
+  if (bHit) b.hits += 1;
+  a.history = (a.history || []).concat([{ throw: pa.throw, stand: pa.stand }]).slice(-12);
+  b.history = (b.history || []).concat([{ throw: pb.throw, stand: pb.stand }]).slice(-12);
+  g.last = { round: g.round, picks: [{ id: a.id, ...pa, hit: aHit }, { id: b.id, ...pb, hit: bHit }] };
+  if (Math.max(a.hits, b.hits) >= SB_TARGET && a.hits !== b.hits) sbEnd(code, g, a.hits > b.hits ? a : b);
+  else sbStartRound(code, g);
+  broadcastSb(code, sbState(g));
+  return true;
+}
+function sbEnd(code, g, winner, forfeit = false) {
+  clearTimeout(g.roundTimer);
+  g.phase = 'over';
+  g.winner = winner ? winner.id : null;
+  if (!winner) return;
+  winner.wins += 1;
+  if (!g.seats.some((p) => p.isBot)) db.addLeaderboardPoint(code, 'snowball', winner.name, winner.accountId);
+  const loser = g.seats.find((p) => p !== winner);
+  announceGameResult(code, 'snowball', winLine(winner.name, loser ? [loser.name] : [], 'Snowball Duel', forfeit ? '' : ` (${winner.hits}–${loser ? loser.hits : 0})`));
+}
+function leaveSb(ws) {
+  const code = ws.sbRoom;
+  if (!code) return;
+  const room = rooms.get(code);
+  const g = room && room.sb;
+  if (g) {
+    const me = g.clients.get(ws);
+    g.clients.delete(ws);
+    if (me) {
+      clearRoomActivity(code, me.name);
+      if (g.phase !== 'playing') g.seats = g.seats.filter((p) => p !== me);
+      else if (g.seats.includes(me)) { me.left = true; sbEnd(code, g, g.seats.find((p) => p !== me), true); }
+    }
+    if (g.clients.size === 0) { clearTimeout(g.roundTimer); delete room.sb; }
+    else broadcastSb(code, sbState(g));
+  }
+  ws.sbRoom = null;
+}
+
 // ---- 🔠 Word Hunt: everyone in the room gets the same 4×4 letter grid for 2 minutes and traces
 // words through touching letters (each tile once per word). Words must be 3+ letters and in the
 // dictionary (data/wordhunt-words.txt, a filtered SCOWL list — see its LICENSE file). Longer
@@ -10804,6 +10900,84 @@ wss.on('connection', (ws, req) => {
 
     if (msg.type === 'mc-leave') { leaveMc(ws); return; }
 
+    if (msg.type === 'sb-join') {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = String(msg.code || '').toUpperCase().trim();
+      const name = String(msg.name || 'Player').slice(0, 30).trim() || 'Player';
+      if (!code) return;
+      if (db.isBannedFromRoom(code, ws.accountId || null, name)) { send(ws, { type: 'sb-join-error', message: "You've been banned from this room" }); return; }
+      if (ws.sbRoom === code) return;
+      if (ws.sbRoom) leaveSb(ws);
+      const room = getOrCreateRoom(code);
+      if (!room.sb) room.sb = { clients: new Map(), seats: [], phase: 'lobby', round: 0, roundEndsAt: 0, roundTimer: null, picks: new Map(), last: null, winner: null };
+      const g = room.sb;
+      if (g.clients.size >= MAX_GAME_PLAYERS) { send(ws, { type: 'sb-full' }); return; }
+      const me = { id: crypto.randomUUID(), name, hits: 0, wins: 0, accountId: ws.scoreAccountId || null };
+      ws.sbRoom = code;
+      g.clients.set(ws, me);
+      if (g.phase !== 'playing' && g.seats.length < 2) g.seats.push(me);
+      send(ws, { type: 'sb-init', id: me.id });
+      broadcastSb(code, sbState(g));
+      setRoomActivity(code, name, 'sb');
+      return;
+    }
+
+    if ((msg.type === 'sb-add-bot' || msg.type === 'sb-remove-bot') && ws.sbRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = ws.sbRoom;
+      const g = rooms.get(code) && rooms.get(code).sb;
+      if (!g || g.phase === 'playing') return;
+      if (msg.type === 'sb-remove-bot') g.seats = g.seats.filter((p) => !p.isBot);
+      else if (!g.seats.some((p) => p.isBot)) {
+        if (g.seats.length >= 2) { send(ws, { type: 'sb-error', message: 'Two people are already playing — no room for the bot.' }); return; }
+        g.seats.push({ id: crypto.randomUUID(), name: '🤖 Valk Bot', isBot: true, hits: 0, wins: 0, accountId: null });
+      }
+      broadcastSb(code, sbState(g));
+      return;
+    }
+
+    if (msg.type === 'sb-start' && ws.sbRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = ws.sbRoom;
+      const g = rooms.get(code) && rooms.get(code).sb;
+      if (!g || g.phase === 'playing') return;
+      const me = g.clients.get(ws);
+      const bots = g.seats.filter((p) => p.isBot);
+      g.seats = [...g.clients.values()].filter((p) => g.seats.includes(p) && !p.left).slice(0, 2 - bots.length);
+      for (const p of g.clients.values()) if (!g.seats.includes(p) && g.seats.length + bots.length < 2) g.seats.push(p);
+      g.seats.push(...bots);
+      if (!g.seats.includes(me)) { send(ws, { type: 'sb-error', message: 'Two people are already playing — you can watch.' }); return; }
+      if (g.seats.length < 2) { send(ws, { type: 'sb-error', message: 'You need 2 players — invite someone or play Valk Bot!' }); return; }
+      for (const p of g.seats) { p.hits = 0; p.left = false; p.history = []; }
+      g.round = 0; g.last = null; g.winner = null;
+      g.phase = 'playing';
+      sbStartRound(code, g);
+      broadcastSb(code, sbState(g));
+      return;
+    }
+
+    if (msg.type === 'sb-pick' && ws.sbRoom) {
+      const code = ws.sbRoom;
+      const g = rooms.get(code) && rooms.get(code).sb;
+      const me = g && g.clients.get(ws);
+      if (!g || !me || g.phase !== 'playing' || !g.seats.includes(me) || g.picks.has(me.id)) return;
+      if (msg.round !== undefined && msg.round !== g.round) return;
+      const t = Math.floor(+msg.throw); const st = Math.floor(+msg.stand);
+      if (![0, 1, 2].includes(t) || ![0, 1, 2].includes(st)) return;
+      g.picks.set(me.id, { throw: t, stand: st });
+      if (!sbMaybeResolve(code, g)) broadcastSb(code, sbState(g));
+      return;
+    }
+
+    if (msg.type === 'sb-leaderboard' && ws.sbRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      send(ws, { type: 'sb-leaderboard-result', scores: db.getLeaderboard(ws.sbRoom, 'snowball', 10) });
+      return;
+    }
+
+    if (msg.type === 'sb-leave') { leaveSb(ws); return; }
+
+
     // 📅 Valk Daily: results go on a per-room board for today (more right answers first, then
     // faster). score = right * 10000 + (9999 − seconds).
     if ((msg.type === 'daily-submit' || msg.type === 'daily-board') && typeof msg.code === 'string') {
@@ -13807,6 +13981,7 @@ wss.on('connection', (ws, req) => {
     if (ws.bsRoom) leaveBs(ws);
     if (ws.ckRoom) leaveCk(ws);
     if (ws.mcRoom) leaveMc(ws);
+    if (ws.sbRoom) leaveSb(ws);
     if (ws.whRoom) leaveWh(ws);
     if (ws.arcadeRoom && ws.arcadeName) clearRoomActivity(ws.arcadeRoom, ws.arcadeName);
     // Only end the stream if this closing socket is the one actually on file — see the identity
@@ -13913,7 +14088,7 @@ const INVITE_GAMES = {
   fighterplane: ['fighterplane.html', '🛩️ Fighter Plane'], geometrywave: ['geometrywave.html', '🔺 Geometry Wave'],
   stickfighter: ['stickfighter.html', '🥊 Stick Fighter'], whiteboard: ['whiteboard.html', '🖌️ Whiteboard'], hello: ['hello.html', '👋 Hello'],
   minesweeper: ['minesweeper.html', '💣 Minesweeper'], memory: ['memory.html', '🧠 Memory Match'],
-  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'], snakes: ['snakes.html', '🐍 Snakes & Ladders'], reversi: ['reversi.html', '⚫ Reversi'], battleship: ['battleship.html', '🚢 Battleship'], stack: ['stack.html', '🏙️ Skyline Stack'], checkers: ['checkers.html', '🔴 Checkers'], blockdrop: ['blockdrop.html', '🧱 Block Drop'], mancala: ['mancala.html', '🥣 Mancala'], bricks: ['bricks.html', '💥 Brick Blaster'], wordhunt: ['wordhunt.html', '🔠 Word Hunt'], giftcatch: ['giftcatch.html', '🎁 Gift Catch'],
+  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'], snakes: ['snakes.html', '🐍 Snakes & Ladders'], reversi: ['reversi.html', '⚫ Reversi'], battleship: ['battleship.html', '🚢 Battleship'], stack: ['stack.html', '🏙️ Skyline Stack'], checkers: ['checkers.html', '🔴 Checkers'], blockdrop: ['blockdrop.html', '🧱 Block Drop'], mancala: ['mancala.html', '🥣 Mancala'], bricks: ['bricks.html', '💥 Brick Blaster'], wordhunt: ['wordhunt.html', '🔠 Word Hunt'], giftcatch: ['giftcatch.html', '🎁 Gift Catch'], snowball: ['snowball.html', '☃️ Snowball Duel'],
 };
 const ROOM_ACCENTS = ['sunset', 'grape', 'candy', 'fire', 'ocean', 'gold', 'forest', 'mono'];
 const SCHEDULE_MAX_AHEAD_MS = 30 * 24 * 60 * 60 * 1000;
@@ -14097,6 +14272,7 @@ function isRoomFullyEmpty(room) {
   if (room.bs && room.bs.clients && room.bs.clients.size > 0) return false;
   if (room.ck && room.ck.clients && room.ck.clients.size > 0) return false;
   if (room.mc && room.mc.clients && room.mc.clients.size > 0) return false;
+  if (room.sb && room.sb.clients && room.sb.clients.size > 0) return false;
   if (room.wh && room.wh.players && room.wh.players.size > 0) return false;
   return true;
 }
