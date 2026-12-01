@@ -10063,8 +10063,10 @@ describe('room pet (2026-12-01)', () => {
     const kid = await joinExistingRoom('PetKid', code);
     send(kid, { type: 'message', text: '/pet' });
     assert.match((await waitFor(kid, (m) => m.type === 'message' && /No room pet yet/.test(m.text))).text, /adopt/);
+    const chip = waitFor(kid, (m) => m.type === 'pet-updated' && m.pet && m.pet.emoji === '🥚');
     send(host, { type: 'message', text: '/adopt dragon' });
     const adopted = await waitFor(kid, (m) => m.type === 'message' && /adopted a mystery egg/.test(m.text));
+    assert.equal((await chip).pet.level, 1, 'header chip update');
     const name = adopted.text.match(/Its name is ([^.]+)\./)[1];
     send(kid, { type: 'message', text: '/pet' });
     assert.match((await waitFor(kid, (m) => m.type === 'message' && m.text.startsWith('🥚'))).text, new RegExp(`${name} the egg — Lv 1 \\(0 xp`));

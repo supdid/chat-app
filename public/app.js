@@ -1127,6 +1127,7 @@ function handleServerMessage(data) {
       break;
 
     case 'joined-room':
+      renderPetChip(data.pet || null);
       if (pendingPrefill) {
         // after the saved-draft restore for this room has run, and only into an empty box
         const text = pendingPrefill;
@@ -1408,6 +1409,9 @@ function handleServerMessage(data) {
       }
       break;
 
+    case 'pet-updated':
+      renderPetChip(data.pet || null);
+      break;
     case 'notes':
     case 'notes-saved':
     case 'notes-conflict':
@@ -9372,6 +9376,20 @@ const NEW_GAMES = ['dots', 'bingo', 'snakes', 'reversi', 'battleship', 'daily', 
     }
   }
 })();
+
+// --- 🐣 Room pet chip in the header (tap to see how it's doing) ---
+const petChip = document.getElementById('room-pet-chip');
+let currentPet = null;
+function renderPetChip(pet) {
+  currentPet = pet;
+  if (!petChip) return;
+  petChip.classList.toggle('hidden', !pet);
+  if (!pet) return;
+  petChip.textContent = `${pet.emoji}${pet.full < 35 ? '💭' : ''}`;
+  petChip.title = `${pet.name} — tap to see how it's doing`;
+  petChip.setAttribute('aria-label', `Room pet ${pet.name}, level ${pet.level}, ${pet.full}% full`);
+}
+if (petChip) petChip.addEventListener('click', () => { if (currentPet) showAppToast(`${currentPet.line}  ·  /feed  /pat`); });
 
 // --- 📝 Room notes ---
 const notesModal = document.getElementById('notes-modal');

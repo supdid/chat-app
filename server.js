@@ -7793,6 +7793,13 @@ function petLine(pet) {
   const grow = next ? ` · ${next - pet.xp} xp to grow` : ' · fully grown!';
   return `${emoji} ${pet.name} the ${PET_STAGE_NAMES[st]} — Lv ${st + 1} (${pet.xp} xp${grow}) · 🍎 ${full}% full · ${mood}`;
 }
+// What the header chip shows (null = no pet).
+function petSummary(pet) {
+  if (!pet) return null;
+  const st = petStage(pet.xp);
+  return { emoji: (PET_SPECIES[pet.species] || PET_SPECIES.dragon)[st], name: pet.name, level: st + 1, full: petFullness(pet), line: petLine(pet) };
+}
+function broadcastPet(code) { broadcastRoom(code, { type: 'pet-updated', pet: petSummary(db.getRoomPet(code)) }); }
 function petAnnounceGrowth(code, before, after) {
   if (!after || petStage(after.xp) <= petStage(before)) return;
   const st = petStage(after.xp);
@@ -7811,6 +7818,7 @@ function roomPetCommand(text, room, code, ws) {
     const kinds = Object.keys(PET_SPECIES);
     const species = kinds.includes(arg.toLowerCase()) ? arg.toLowerCase() : kinds[crypto.randomInt(kinds.length)];
     pet = db.adoptRoomPet(code, species, PET_NAMES[crypto.randomInt(PET_NAMES.length)]);
+    setTimeout(() => broadcastPet(code), 50);
     return { kind: 'roll', text: `🥚 adopted a mystery egg for the room! Its name is ${pet.name}. Chat, /feed and /pat to help it hatch and grow.` };
   }
   if (!pet) return { kind: 'roll', text: '🐾 No room pet yet — type /adopt to get an egg!' };
@@ -7825,7 +7833,7 @@ function roomPetCommand(text, room, code, ws) {
     const before = pet.xp;
     db.setRoomPet(code, { last_fed_at: Date.now() });
     pet = db.addRoomPetXp(code, 5);
-    setTimeout(() => petAnnounceGrowth(code, before, pet), 100);
+    setTimeout(() => { petAnnounceGrowth(code, before, pet); broadcastPet(code); }, 100);
     const snack = ['🍎', '🍓', '🥕', '🍪', '🍌', '🧀', '🐟', '🍉'][crypto.randomInt(8)];
     return { kind: 'roll', text: `${snack} fed ${pet.name}! Yum! (+5 xp) — ${petLine(pet)}` };
   }
@@ -7836,7 +7844,7 @@ function roomPetCommand(text, room, code, ws) {
     room.petCooldown.set(key, Date.now());
     const before = pet.xp;
     pet = db.addRoomPetXp(code, 2);
-    setTimeout(() => petAnnounceGrowth(code, before, pet), 100);
+    setTimeout(() => { petAnnounceGrowth(code, before, pet); broadcastPet(code); }, 100);
     return { kind: 'roll', text: `🤗 patted ${pet.name} (+2 xp) ${['💕', '✨', '😸', '🎶'][crypto.randomInt(4)]}` };
   }
   if (cmd === 'petname') {
@@ -7845,6 +7853,7 @@ function roomPetCommand(text, room, code, ws) {
     const name = arg.replace(/[^\p{L}\p{N} '\-]/gu, '').trim().slice(0, 20);
     if (!name) return { kind: 'roll', text: '🐾 Try /petname Sparkle' };
     pet = db.setRoomPet(code, { name: applyWordFilter(dbRoom, name) });
+    setTimeout(() => broadcastPet(code), 50);
     return { kind: 'roll', text: `🐾 renamed the room pet to ${pet.name}!` };
   }
   return null;
@@ -7859,6 +7868,7 @@ function petChatXp(code, room, ws) {
   room.petChatAt.set(who, Date.now());
   const after = db.addRoomPetXp(code, 1);
   petAnnounceGrowth(code, pet.xp, after);
+  if (petStage(after.xp) !== petStage(pet.xp)) broadcastPet(code);
 }
 
 function resolveServerCommand(text, room = null, code = null, ws = null) {
@@ -11783,6 +11793,7 @@ wss.on('connection', (ws, req) => {
       send(ws, {
         type: 'joined-room',
         code,
+        pet: petSummary(db.getRoomPet(code)),
         messages: attachReplyCounts(markOwnForViewer(attachPollVotes(room.history, ws.profile.name), ws)),
         users: roomUsers(code),
         name: dbRoom ? dbRoom.name : null,
