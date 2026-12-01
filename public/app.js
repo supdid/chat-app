@@ -7183,6 +7183,7 @@ const FUN_ITEMS = [
   ['📅', 'Valk Daily', '/daily', true],
   ['🎄', 'Advent calendar', '/advent', true],
   ['☃️', 'Snowball!', '/snowball', true],
+  ['🎁', 'Room Wrapped', '/wrapped', true],
   ['🧊', 'Icebreaker', '/icebreaker', true],
   ['🤔', 'Would you rather', '/wyr', true],
   ['🎡', 'Spin a wheel', '/wheel pizza, tacos, sushi', false],
@@ -10242,6 +10243,7 @@ function flushOutbox(code) {
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
 const WHATS_NEW_VERSION = '2026-11-30';
 const WHATS_NEW = [
+  ['🎁', 'Room Wrapped', 'Type /wrapped to see this room’s year: messages, top chatters, favourite reactions and the busiest day.'],
   ['🎄', 'Advent calendar', 'A new door every day until Christmas — jokes, facts and things to try. Type /advent or find it in the games menu.'],
   ['🎅', 'Secret Santa', 'Everyone types /santa join, the host types /santa draw, and each person privately finds out who they’re giving a gift to. /santa shows yours again.'],
   ['❄️', 'Winter is here', 'Turn on ❄️ Let it snow or the Winter night background (☰ menu → My settings), and try /christmas or /newyear for a countdown.'],
@@ -11083,6 +11085,7 @@ const SLASH_COMMANDS = [
   ['/santa', 'wish a puppy plushie', 'Tell your Secret Santa what you’d like'],
   ['/santa', 'draw', 'Draw Secret Santa names (host)'],
   ['/snowball', '@friend', 'Throw a snowball!'],
+  ['/wrapped', '', 'This room’s year in review'],
   ['/santa', '', 'See who you’re giving to (only you)'],
   ['/newyear', '', 'How long until New Year'],
   ['/fortune', '', 'Crack a fortune cookie'],

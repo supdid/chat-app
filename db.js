@@ -1929,6 +1929,19 @@ function pickWhoSaidMessage(code) {
     ORDER BY RANDOM() LIMIT 1`).get(code, Date.now() - (process.env.WHOSAID_MIN_AGE_MS != null ? Number(process.env.WHOSAID_MIN_AGE_MS) : 60 * 1000)) || null;
 }
 
+// ---- 🎁 Room Wrapped: a year-in-review for /wrapped ----
+function getRoomWrapped(code, since, until) {
+  const base = "FROM messages WHERE room_code = ? AND at >= ? AND at < ? AND COALESCE(deleted, 0) = 0";
+  const total = db.prepare(`SELECT COUNT(*) AS n ${base}`).get(code, since, until).n;
+  const people = db.prepare(`SELECT name, COUNT(*) AS n ${base} AND name IS NOT NULL AND name != '' GROUP BY name ORDER BY n DESC LIMIT 3`).all(code, since, until);
+  const chatters = db.prepare(`SELECT COUNT(DISTINCT name) AS n ${base}`).get(code, since, until).n;
+  const media = db.prepare(`SELECT COUNT(*) AS n ${base} AND media_type IN ('image', 'video')`).get(code, since, until).n;
+  const busiest = db.prepare(`SELECT strftime('%Y-%m-%d', at / 1000, 'unixepoch') AS day, COUNT(*) AS n ${base} GROUP BY day ORDER BY n DESC LIMIT 1`).get(code, since, until) || null;
+  const emojis = db.prepare(`SELECT r.emoji AS emoji, COUNT(*) AS n FROM reactions r JOIN messages m ON m.id = r.message_id
+    WHERE m.room_code = ? AND r.at >= ? AND r.at < ? GROUP BY r.emoji ORDER BY n DESC LIMIT 3`).all(code, since, until);
+  return { total, people, chatters, media, busiest, emojis };
+}
+
 // ---- 🎅 Secret Santa ----
 try { db.prepare('ALTER TABLE santa_entries ADD COLUMN wish TEXT').run(); } catch (err) { /* already there */ }
 function getSanta(code) { return db.prepare('SELECT * FROM santa_entries WHERE room_code = ? ORDER BY joined_at').all(code); }
@@ -3371,6 +3384,7 @@ function getAccountByStreamKey(key) {
 }
 
 module.exports = {
+  getRoomWrapped,
   getSanta,
   joinSanta,
   setSantaWish,

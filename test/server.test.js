@@ -10175,3 +10175,23 @@ describe('Advent calendar (2026-12-01)', () => {
     try { assert.equal((await (await fetch('http://localhost:3259/api/advent')).json()).doors.length, 24); } finally { await s.stop(); }
   });
 });
+
+describe('/wrapped (2026-12-01)', () => {
+  test("sums up this year's messages, top chatters and reactions", async () => {
+    const { ws: a, code } = await joinRoom('WrapA');
+    const b = await joinExistingRoom('WrapB', code);
+    send(a, { type: 'message', text: '/wrapped' });
+    assert.match((await waitFor(b, (m) => m.type === 'message' && /Wrapped/.test(m.text))).text, /just getting started/);
+    for (let i = 0; i < 4; i++) send(a, { type: 'message', text: `a${i}` });
+    send(b, { type: 'message', text: 'b0' });
+    const last = await waitFor(a, (m) => m.type === 'message' && m.text === 'b0');
+    send(a, { type: 'react', messageId: last.id, emoji: '🎉' });
+    await sleep(6500);
+    send(b, { type: 'message', text: '/wrapped' });
+    const w = await waitFor(a, (m) => m.type === 'message' && /Wrapped!/.test(m.text));
+    assert.match(w.text, /🥇 WrapA \(\d+\)/);
+    assert.match(w.text, /🥈 WrapB/);
+    assert.match(w.text, /🔥 Busiest day/);
+    a.close(); b.close();
+  });
+});

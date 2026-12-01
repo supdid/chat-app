@@ -7997,6 +7997,26 @@ function resolveServerCommand(text, room = null, code = null, ws = null) {
       return { kind: 'wheel', text: `🎡 spun the wheel: ${options.join(', ')} → **${options[result]}**`, meta: { options, result } };
     }
   }
+  // 🎁 /wrapped — this room's year so far (messages, top chatters, favourite reactions, busiest day)
+  if (/^\/wrapped\s*$/i.test(text) && code) {
+    const now = new Date();
+    const year = now.getUTCFullYear();
+    const w = db.getRoomWrapped(code, Date.UTC(year, 0, 1), Date.UTC(year + 1, 0, 1));
+    if (w.total < 5) return { kind: 'roll', text: `🎁 ${year} Wrapped: this room is just getting started — chat some more and try again!` };
+    const medals = ['🥇', '🥈', '🥉'];
+    const lines = [
+      `🎁 This room’s ${year} Wrapped!`,
+      `💬 ${w.total.toLocaleString('en-US')} messages from ${w.chatters} ${w.chatters === 1 ? 'person' : 'people'}`,
+      `🗣️ Top chatters: ${w.people.map((p, i) => `${medals[i]} ${p.name} (${p.n})`).join('  ')}`,
+    ];
+    if (w.emojis.length) lines.push(`😍 Favourite reactions: ${w.emojis.map((e) => `${e.emoji}×${e.n}`).join('  ')}`);
+    if (w.media) lines.push(`📸 ${w.media} photo${w.media === 1 ? '' : 's'} & video${w.media === 1 ? '' : 's'} shared`);
+    if (w.busiest) {
+      const d = new Date(`${w.busiest.day}T12:00:00Z`);
+      lines.push(`🔥 Busiest day: ${d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })} (${w.busiest.n} messages)`);
+    }
+    return { kind: 'roll', text: lines.join('\n') };
+  }
   // ☃️ /snowball @name — a friendly snowball throw with a random outcome
   const sb = text.match(/^\/snowball(?:\s+@?(.{1,30}))?\s*$/i);
   if (sb) {
