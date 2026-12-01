@@ -1000,6 +1000,8 @@ const BADGES = [
   { id: 'bingo', emoji: '🅱️', label: 'Bingo!', desc: 'Won a game of Bingo' },
   { id: 'board_champ', emoji: '🎲', label: 'Board Game Champ', desc: 'Won 3 different board games' },
   { id: 'builder', emoji: '🏙️', label: 'Master Builder', desc: 'Stacked 25 floors in Skyline Stack' },
+  { id: 'holiday_spirit', emoji: '🎄', label: 'Holiday Spirit', desc: 'Did 3 different holiday things in December (presents, time capsules, cards, snowballs, Secret Santa)' },
+  { id: 'snowball_champ', emoji: '☃️', label: 'Snowball Champ', desc: 'Won 3 Snowball Duels' },
 ];
 
 function getAccountBadges(accountId) {
@@ -1036,9 +1038,21 @@ function getAccountBadges(accountId) {
   if (quizWins && quizWins.s >= 10) earned.add('quiz_whiz');
   if (one("SELECT 1 AS x FROM leaderboard WHERE owner_account_id = ? AND game = 'bingo' AND score > 0 LIMIT 1", accountId)) earned.add('bingo');
   if (count(`SELECT COUNT(DISTINCT game) AS n FROM leaderboard WHERE owner_account_id = ? AND score > 0
-      AND game IN ('dots', 'reversi', 'battleship', 'checkers', 'mancala', 'snakes', 'chess', 'tictactoe-tictactoe', 'tictactoe-connect4')`, accountId) >= 3) earned.add('board_champ');
+      AND game IN ('dots', 'reversi', 'battleship', 'checkers', 'mancala', 'snakes', 'snowball', 'chess', 'tictactoe-tictactoe', 'tictactoe-connect4')`, accountId) >= 3) earned.add('board_champ');
   const tower = one("SELECT MAX(score) AS s FROM leaderboard WHERE owner_account_id = ? AND game = 'stack'", accountId);
   if (tower && tower.s >= 25) earned.add('builder');
+  // 🎄 holiday things, any December: a /gift, a /capsule, a card from the card maker, a /snowball, Secret Santa
+  const inDecember = "strftime('%m', at / 1000, 'unixepoch') = '12'";
+  const did = [
+    one(`SELECT 1 AS x FROM messages WHERE account_id = ? AND kind = 'gift' AND ${inDecember} LIMIT 1`, accountId),
+    one(`SELECT 1 AS x FROM messages WHERE account_id = ? AND kind = 'capsule' AND ${inDecember} LIMIT 1`, accountId),
+    one(`SELECT 1 AS x FROM messages WHERE account_id = ? AND text LIKE '💌 A holiday card%' AND ${inDecember} LIMIT 1`, accountId),
+    one(`SELECT 1 AS x FROM messages WHERE account_id = ? AND kind = 'roll' AND text LIKE '☃️ %snowball%' AND ${inDecember} LIMIT 1`, accountId),
+    one('SELECT 1 AS x FROM santa_entries WHERE who_key = ? LIMIT 1', `acct:${accountId}`),
+  ].filter(Boolean).length;
+  if (did >= 3) earned.add('holiday_spirit');
+  const snow = one("SELECT SUM(score) AS s FROM leaderboard WHERE owner_account_id = ? AND game = 'snowball'", accountId);
+  if (snow && snow.s >= 3) earned.add('snowball_champ');
   return BADGES.filter((b) => earned.has(b.id));
 }
 

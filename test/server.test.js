@@ -9948,6 +9948,27 @@ describe('badges for the new games (2026-12-01)', () => {
     assert.ok(!card.account.badges.some((b) => b.id === 'board_champ'));
     host.close(); me.close(); game.close();
   });
+  test('Holiday Spirit after 3 different holiday things (only counts in December)', async () => {
+    const acct = await fetch(`${BASE_URL}/auth/signup`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'ElfKid', password: 'pass1234', email: 'elfkid@test.com' }),
+    }).then((r) => r.json());
+    const { ws: host, code } = await joinRoom('ElfHost');
+    const me = await joinAsAccount('ElfKid', acct.token, code);
+    send(me, { type: 'message', text: '/gift @ElfHost' });
+    await waitFor(host, (m) => m.type === 'message' && m.kind === 'gift');
+    send(host, { type: 'get-profile-card', name: 'ElfKid' });
+    assert.ok(!(await waitFor(host, (m) => m.type === 'profile-card')).account.badges.some((b) => b.id === 'holiday_spirit'), 'one thing is not enough');
+    send(me, { type: 'message', text: '/capsule hello future' });
+    await waitFor(host, (m) => m.type === 'message' && m.kind === 'capsule');
+    send(me, { type: 'message', text: '/snowball @ElfHost' });
+    await waitFor(host, (m) => m.type === 'message' && /snowball/.test(m.text));
+    await sleep(350); // profile cards are throttled to one per 300ms
+    send(host, { type: 'get-profile-card', name: 'ElfKid' });
+    const badges = (await waitFor(host, (m) => m.type === 'profile-card')).account.badges.map((b) => b.id);
+    assert.equal(badges.includes('holiday_spirit'), new Date().getUTCMonth() === 11, JSON.stringify(badges));
+    host.close(); me.close();
+  });
 });
 
 describe('Word Hunt (2026-12-01)', () => {
