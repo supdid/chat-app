@@ -3715,6 +3715,20 @@ const NOTIFY_SOUNDS = {
     playNotifyTone(ctx, 1200, t, 0.05, 'square', 0.1);
     playNotifyTone(ctx, 1600, t + 0.05, 0.05, 'square', 0.1);
   },
+  // 🔔 a little shake of sleigh bells: quick bright pairs of slightly-off tones
+  bells: (ctx) => {
+    const t = ctx.currentTime;
+    [0, 0.07, 0.14, 0.24].forEach((dt, i) => {
+      const f = [2637, 2794, 2637, 3136][i];
+      playNotifyTone(ctx, f, t + dt, 0.16, 'triangle', 0.07);
+      playNotifyTone(ctx, f * 1.5 + 13, t + dt, 0.12, 'sine', 0.035);
+    });
+  },
+  // 🎵 the first notes of a well-known carol tune (public domain)
+  jingle: (ctx) => {
+    const t = ctx.currentTime;
+    [[659.25, 0], [659.25, 0.13], [659.25, 0.26]].forEach(([f, dt]) => playNotifyTone(ctx, f, t + dt, 0.14, 'triangle', 0.14));
+  },
 };
 
 function playNotifySound() {
@@ -7202,6 +7216,7 @@ const FUN_SECTIONS = [
     ['🎁', 'Leave a present', '/gift', true],
     ['☃️', 'Snowball!', '/snowball', true],
     ['🎆', 'Fireworks', '/fireworks', true],
+    ['❄️', 'Snow for the room (host)', '/letitsnow', true],
     ['🎅', 'Secret Santa', '/santa join', true],
     ['💌', 'Time capsule', '/capsule Next year I want to ', false],
   ]],
