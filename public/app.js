@@ -81,6 +81,7 @@ const quickdrawLink = document.getElementById('quickdraw-link');
 const dotsLink = document.getElementById('dots-link');
 const bingoLink = document.getElementById('bingo-link');
 const snakesLink = document.getElementById('snakes-link');
+const reversiLink = document.getElementById('reversi-link');
 const minesweeperLink = document.getElementById('minesweeper-link');
 const memoryLink = document.getElementById('memory-link');
 const echoLink = document.getElementById('echo-link');
@@ -508,7 +509,7 @@ let activeReactionPopover = null;
 
 // --- Minigame activity badges ---
 const roomActivity = new Map(); // name -> game code ('bc'|'gw'|'dg')
-const ACTIVITY_BADGES = { bc: '🏝️', gw: '🔺', dg: '🖍️', wb: '🖌️', tv: '❓', tt: '⭕', ch: '♟️', hm: '🪢', sk: '🐍', tf: '🔢', fp: '🛩️', sw: '🕸️', fg: '🔫', wg: '🟩', sf: '🥊', he: '👋', tr: '⌨️', qd: '⚡', dab: '🔲', bingo: '🅱️', sl: '🐍', mi: '💣', mm: '🧠', ec: '🔁', sd: '🧩' };
+const ACTIVITY_BADGES = { bc: '🏝️', gw: '🔺', dg: '🖍️', wb: '🖌️', tv: '❓', tt: '⭕', ch: '♟️', hm: '🪢', sk: '🐍', tf: '🔢', fp: '🛩️', sw: '🕸️', fg: '🔫', wg: '🟩', sf: '🥊', he: '👋', tr: '⌨️', qd: '⚡', dab: '🔲', bingo: '🅱️', sl: '🐍', rv: '⚫', mi: '💣', mm: '🧠', ec: '🔁', sd: '🧩' };
 let lastRoomUsers = [];
 // Found by the room-chat client-side correctness audit: tracks the single currently-open message
 // edit form ({ messageId, restore }), so starting a second edit can auto-cancel the first instead
@@ -3716,6 +3717,7 @@ function updateGameLinks() {
   dotsLink.href = `dots.html${params}`;
   bingoLink.href = `bingo.html${params}`;
   snakesLink.href = `snakes.html${params}`;
+  reversiLink.href = `reversi.html${params}`;
   minesweeperLink.href = `minesweeper.html${params}`;
   memoryLink.href = `memory.html${params}`;
   echoLink.href = `echo.html${params}`;
@@ -9943,6 +9945,7 @@ function flushOutbox(code) {
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
 const WHATS_NEW_VERSION = '2026-11-30';
 const WHATS_NEW = [
+  ['⚫', 'Reversi', 'New 2-player board game: trap your opponent’s discs to flip them to your colour. Legal moves glow on your turn. /play reversi'],
   ['🐿️', 'Voice message effects', 'After recording a voice message 🎙️ you can listen back and add an effect — Chipmunk, Deep, Giant, Robot, Echo or Radio — before sending.'],
   ['🐍', 'Snakes & Ladders', 'New game for 2–4 players: Valk rolls the dice, ladders take you up, snakes slide you down, a 6 rolls again. Exactly 100 to win! /play snakes'],
   ['🅱️', 'Bingo', 'New room game for any number of players: Valk calls the numbers, everyone gets their own card, first to shout BINGO! wins. /play bingo'],
@@ -10231,7 +10234,7 @@ function setThreadCount(bubble, messageId, n) {
 
 // --- 🎮 Game invites + 🏆 Room champions ---
 const GAME_ALIASES = {
-  typerace: ['type', 'typing', 'race'], quickdraw: ['quick', 'quickdraw', 'reaction', 'qd', 'fast'], dots: ['dots', 'boxes', 'dotsandboxes', 'dab'], bingo: ['bingo'], snakes: ['snakes', 'ladders', 'snakesandladders', 'sl'], wordguess: ['wordle', 'word', 'wg'], hangman: ['hang'], trivia: ['quiz'],
+  typerace: ['type', 'typing', 'race'], quickdraw: ['quick', 'quickdraw', 'reaction', 'qd', 'fast'], dots: ['dots', 'boxes', 'dotsandboxes', 'dab'], bingo: ['bingo'], snakes: ['snakes', 'ladders', 'snakesandladders', 'sl'], reversi: ['othello', 'rv', 'discs'], wordguess: ['wordle', 'word', 'wg'], hangman: ['hang'], trivia: ['quiz'],
   pictionary: ['draw', 'drawing'], chess: [], tictactoe: ['ttt', 'xo', 'connect4', 'connectfour'], blockbattle: ['bb', 'block'], reload: ['gungame', 'gun'],
   buildcraft: ['build', 'craft'], webswing: ['swing', 'spider'], firefight: ['fps', 'shooter'], fighterplane: ['plane', 'planes'],
   geometrywave: ['geometry', 'gw', 'dash'], stickfighter: ['stick', 'fight'], whiteboard: ['board', 'paint'], hello: [], minesweeper: ['mines', 'mine', 'ms', 'sweeper'], memory: ['match', 'pairs', 'cards', 'mm'], echo: ['pattern', 'sequence', 'simon'], sudoku: ['sd', 'numbers'],
@@ -10245,7 +10248,7 @@ const GAME_LABELS = {
   'gw-straight': '🔺 Geometry Wave (straight)', 'tictactoe-tictactoe': '⭕ Tic-Tac-Toe', 'tictactoe-connect4': '🔴 Connect Four',
   'mines-easy': '💣 Minesweeper (easy)', 'mines-medium': '💣 Minesweeper (medium)', 'mines-hard': '💣 Minesweeper (hard)',
   'memory-easy': '🧠 Memory Match (easy)', 'memory-medium': '🧠 Memory Match (medium)', 'memory-hard': '🧠 Memory Match (hard)',
-  echo: '🔁 Echo (in a row)', dots: '🔲 Dots & Boxes (wins)', bingo: '🅱️ Bingo (wins)', snakes: '🐍 Snakes & Ladders (wins)', chatquiz: '🧠 Chat quizzes (wins)',
+  echo: '🔁 Echo (in a row)', dots: '🔲 Dots & Boxes (wins)', bingo: '🅱️ Bingo (wins)', snakes: '🐍 Snakes & Ladders (wins)', reversi: '⚫ Reversi (wins)', chatquiz: '🧠 Chat quizzes (wins)',
   'sudoku-easy': '🧩 Sudoku (easy)', 'sudoku-medium': '🧩 Sudoku (medium)', 'sudoku-hard': '🧩 Sudoku (hard)',
 };
 // Leaderboards that store a time as 100000 − tenths of a second (lower time = higher score).

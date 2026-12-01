@@ -6198,6 +6198,112 @@ function leaveSl(ws) {
   ws.slRoom = null;
 }
 
+// ---- ⚫⚪ Reversi: 2 players on an 8×8 board. Place a disc so it sandwiches the other colour in
+// any straight line — those flip to yours. No legal move = you pass; neither can move = game over,
+// most discs wins. The server checks and flips everything; a slow turn gets a random legal move. ----
+const RV_TURN_MS = Number(process.env.RV_TURN_MS) || 60 * 1000;
+const RV_DIRS = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+function rvNewBoard() {
+  const b = Array.from({ length: 8 }, () => Array(8).fill(null));
+  b[3][3] = 'w'; b[4][4] = 'w'; b[3][4] = 'b'; b[4][3] = 'b';
+  return b;
+}
+function rvFlips(board, r, c, color) {
+  if (board[r][c]) return [];
+  const other = color === 'b' ? 'w' : 'b';
+  const flips = [];
+  for (const [dr, dc] of RV_DIRS) {
+    const line = [];
+    let y = r + dr; let x = c + dc;
+    while (y >= 0 && y < 8 && x >= 0 && x < 8 && board[y][x] === other) { line.push([y, x]); y += dr; x += dc; }
+    if (line.length && y >= 0 && y < 8 && x >= 0 && x < 8 && board[y][x] === color) flips.push(...line);
+  }
+  return flips;
+}
+function rvMoves(board, color) {
+  const out = [];
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (rvFlips(board, r, c, color).length) out.push([r, c]);
+  return out;
+}
+function rvCount(board) {
+  let b = 0; let w = 0;
+  for (const row of board) for (const v of row) { if (v === 'b') b++; else if (v === 'w') w++; }
+  return { b, w };
+}
+function broadcastRv(code, data) {
+  const room = rooms.get(code);
+  if (!room || !room.rv) return;
+  const payload = JSON.stringify(data);
+  for (const client of room.rv.clients.keys()) if (client.readyState === client.OPEN) client.send(payload);
+}
+function rvState(g) {
+  return {
+    type: 'rv-state', phase: g.phase, board: g.board, turn: g.turn, turnEndsAt: g.turnEndsAt, last: g.last, passed: g.passed,
+    count: rvCount(g.board), winner: g.winner,
+    players: g.seats.map((p) => ({ id: p.id, name: p.name, color: p.color, wins: p.wins, left: !!p.left })),
+    watching: [...g.clients.values()].filter((c) => !g.seats.includes(c)).map((c) => c.name),
+    moves: g.phase === 'playing' ? rvMoves(g.board, g.turn) : [],
+  };
+}
+function rvEnd(code, g, forfeitBy = null) {
+  clearTimeout(g.turnTimer);
+  g.phase = 'over';
+  const { b, w } = rvCount(g.board);
+  let winColor = b > w ? 'b' : w > b ? 'w' : null;
+  if (forfeitBy) winColor = forfeitBy === 'b' ? 'w' : 'b';
+  g.winner = winColor;
+  g.turn = null;
+  const wp = winColor && g.seats.find((p) => p.color === winColor);
+  if (wp) { wp.wins += 1; db.addLeaderboardPoint(code, 'reversi', wp.name, wp.accountId); }
+}
+function rvSetTurn(code, g, color) {
+  clearTimeout(g.turnTimer);
+  g.turn = color;
+  g.turnEndsAt = Date.now() + RV_TURN_MS;
+  g.turnTimer = setTimeout(() => {
+    if (g.phase !== 'playing' || g.turn !== color) return;
+    const moves = rvMoves(g.board, color);
+    if (moves.length) { const [r, c] = moves[crypto.randomInt(moves.length)]; rvPlace(code, g, r, c, true); }
+    broadcastRv(code, rvState(g));
+  }, RV_TURN_MS);
+}
+// After a move: the other colour plays next if it can; otherwise they pass; if nobody can, it's over.
+function rvAdvance(code, g, justMoved) {
+  const other = justMoved === 'b' ? 'w' : 'b';
+  g.passed = null;
+  if (rvMoves(g.board, other).length) rvSetTurn(code, g, other);
+  else if (rvMoves(g.board, justMoved).length) { g.passed = other; rvSetTurn(code, g, justMoved); }
+  else rvEnd(code, g);
+}
+function rvPlace(code, g, r, c, auto = false) {
+  const color = g.turn;
+  const flips = rvFlips(g.board, r, c, color);
+  if (!flips.length) return false;
+  g.board[r][c] = color;
+  for (const [y, x] of flips) g.board[y][x] = color;
+  g.last = { r, c, color, flips, auto };
+  rvAdvance(code, g, color);
+  return true;
+}
+function leaveRv(ws) {
+  const code = ws.rvRoom;
+  if (!code) return;
+  const room = rooms.get(code);
+  const g = room && room.rv;
+  if (g) {
+    const me = g.clients.get(ws);
+    g.clients.delete(ws);
+    if (me) {
+      clearRoomActivity(code, me.name);
+      if (g.phase !== 'playing') g.seats = g.seats.filter((p) => p !== me);
+      else if (g.seats.includes(me)) { me.left = true; rvEnd(code, g, me.color); }
+    }
+    if (g.clients.size === 0) { clearTimeout(g.turnTimer); delete room.rv; }
+    else broadcastRv(code, rvState(g));
+  }
+  ws.rvRoom = null;
+}
+
 // ---- Type Race: everyone types the same passage; live progress, server-timed WPM. ----
 const TR_PASSAGES = [
   'The quick brown fox jumps over the lazy dog while the sleepy cat watches from a sunny window.',
@@ -8832,7 +8938,6 @@ wss.on('connection', (ws, req) => {
       if (db.isBannedFromRoom(code, ws.accountId || null, name)) { send(ws, { type: 'bingo-join-error', message: "You've been banned from this room" }); return; }
       if (ws.bingoRoom === code) return;
       if (ws.bingoRoom) leaveBingo(ws);
-    if (ws.slRoom) leaveSl(ws);
       const room = getOrCreateRoom(code);
       if (!room.bingo) room.bingo = { players: new Map(), phase: 'lobby', deck: [], called: [], callTimer: null, winner: null };
       const g = room.bingo;
@@ -8961,6 +9066,70 @@ wss.on('connection', (ws, req) => {
     }
 
     if (msg.type === 'sl-leave') { leaveSl(ws); return; }
+
+    if (msg.type === 'rv-join') {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = String(msg.code || '').toUpperCase().trim();
+      const name = String(msg.name || 'Player').slice(0, 30).trim() || 'Player';
+      if (!code) return;
+      if (db.isBannedFromRoom(code, ws.accountId || null, name)) { send(ws, { type: 'rv-join-error', message: "You've been banned from this room" }); return; }
+      if (ws.rvRoom === code) return;
+      if (ws.rvRoom) leaveRv(ws);
+      const room = getOrCreateRoom(code);
+      if (!room.rv) room.rv = { clients: new Map(), seats: [], phase: 'lobby', board: rvNewBoard(), turn: null, turnEndsAt: 0, turnTimer: null, last: null, passed: null, winner: null };
+      const g = room.rv;
+      if (g.clients.size >= MAX_GAME_PLAYERS) { send(ws, { type: 'rv-full' }); return; }
+      const me = { id: crypto.randomUUID(), name, color: null, wins: 0, accountId: ws.scoreAccountId || null };
+      ws.rvRoom = code;
+      g.clients.set(ws, me);
+      if (g.phase !== 'playing' && g.seats.length < 2) g.seats.push(me);
+      send(ws, { type: 'rv-init', id: me.id });
+      broadcastRv(code, rvState(g));
+      setRoomActivity(code, name, 'rv');
+      return;
+    }
+
+    if (msg.type === 'rv-start' && ws.rvRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = ws.rvRoom;
+      const g = rooms.get(code) && rooms.get(code).rv;
+      if (!g || g.phase === 'playing') return;
+      const me = g.clients.get(ws);
+      g.seats = [...g.clients.values()].filter((p) => g.seats.includes(p) && !p.left).slice(0, 2);
+      for (const p of g.clients.values()) if (!g.seats.includes(p) && g.seats.length < 2) g.seats.push(p);
+      if (!g.seats.includes(me)) { send(ws, { type: 'rv-error', message: 'Two people are already playing — you can watch.' }); return; }
+      if (g.seats.length < 2) { send(ws, { type: 'rv-error', message: 'You need 2 players — invite someone!' }); return; }
+      // swap colours each game so both get to go first
+      const firstBlack = g.lastBlack && g.seats.find((p) => p.id !== g.lastBlack) ? g.seats.find((p) => p.id !== g.lastBlack) : g.seats[crypto.randomInt(2)];
+      for (const p of g.seats) { p.color = p === firstBlack ? 'b' : 'w'; p.left = false; }
+      g.lastBlack = firstBlack.id;
+      g.board = rvNewBoard();
+      g.last = null; g.passed = null; g.winner = null;
+      g.phase = 'playing';
+      rvSetTurn(code, g, 'b');
+      broadcastRv(code, rvState(g));
+      return;
+    }
+
+    if (msg.type === 'rv-move' && ws.rvRoom) {
+      const code = ws.rvRoom;
+      const g = rooms.get(code) && rooms.get(code).rv;
+      const me = g && g.clients.get(ws);
+      if (!g || !me || g.phase !== 'playing' || me.color !== g.turn) return;
+      const r = Number(msg.r); const c = Number(msg.c);
+      if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || r > 7 || c < 0 || c > 7) return;
+      if (!rvPlace(code, g, r, c)) { send(ws, { type: 'rv-error', message: "You can't go there — pick a glowing square." }); return; }
+      broadcastRv(code, rvState(g));
+      return;
+    }
+
+    if (msg.type === 'rv-leaderboard' && ws.rvRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      send(ws, { type: 'rv-leaderboard-result', scores: db.getLeaderboard(ws.rvRoom, 'reversi', 10) });
+      return;
+    }
+
+    if (msg.type === 'rv-leave') { leaveRv(ws); return; }
 
     if (msg.type === 'tr-join') {
       if (isWsMsgRateLimited(ws)) return;
@@ -11787,6 +11956,8 @@ wss.on('connection', (ws, req) => {
     if (ws.qdRoom) leaveQd(ws);
     if (ws.dabRoom) leaveDab(ws);
     if (ws.bingoRoom) leaveBingo(ws);
+    if (ws.slRoom) leaveSl(ws);
+    if (ws.rvRoom) leaveRv(ws);
     if (ws.arcadeRoom && ws.arcadeName) clearRoomActivity(ws.arcadeRoom, ws.arcadeName);
     // Only end the stream if this closing socket is the one actually on file — see the identity
     // guard added to scorpture-go-live/scorpture-end-live above; without it, a stale tab that had
@@ -11891,7 +12062,7 @@ const INVITE_GAMES = {
   fighterplane: ['fighterplane.html', '🛩️ Fighter Plane'], geometrywave: ['geometrywave.html', '🔺 Geometry Wave'],
   stickfighter: ['stickfighter.html', '🥊 Stick Fighter'], whiteboard: ['whiteboard.html', '🖌️ Whiteboard'], hello: ['hello.html', '👋 Hello'],
   minesweeper: ['minesweeper.html', '💣 Minesweeper'], memory: ['memory.html', '🧠 Memory Match'],
-  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'], snakes: ['snakes.html', '🐍 Snakes & Ladders'],
+  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'], snakes: ['snakes.html', '🐍 Snakes & Ladders'], reversi: ['reversi.html', '⚫ Reversi'],
 };
 const ROOM_ACCENTS = ['sunset', 'grape', 'candy', 'fire', 'ocean', 'gold', 'forest', 'mono'];
 const SCHEDULE_MAX_AHEAD_MS = 30 * 24 * 60 * 60 * 1000;
@@ -12047,6 +12218,7 @@ function isRoomFullyEmpty(room) {
   if (room.dab && room.dab.clients && room.dab.clients.size > 0) return false;
   if (room.bingo && room.bingo.players && room.bingo.players.size > 0) return false;
   if (room.sl && room.sl.clients && room.sl.clients.size > 0) return false;
+  if (room.rv && room.rv.clients && room.rv.clients.size > 0) return false;
   return true;
 }
 setInterval(() => {

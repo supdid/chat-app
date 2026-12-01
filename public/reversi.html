@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Reversi</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="reversi.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b1d16">
+</head>
+<body>
+  <a id="back-link" href="index.html">&larr; Back to chat</a>
+  <main id="app">
+    <h1>⚫ Reversi ⚪</h1>
+    <p class="tagline">Trap your opponent's discs between yours to flip them. Most discs at the end wins!</p>
+    <div id="status" class="status" aria-live="polite">Connecting…</div>
+    <div id="players" class="players"></div>
+    <div id="board" class="board" role="grid" aria-label="Reversi board"></div>
+    <div id="lobby" class="controls">
+      <button id="start-btn" class="primary" type="button">Start game</button>
+      <button id="invite-btn" class="secondary" type="button">📣 Invite the chat room</button>
+    </div>
+    <section class="panel">
+      <h2>🏆 Most wins in this room</h2>
+      <ol id="leaderboard" class="list"><li class="muted">Loading…</li></ol>
+    </section>
+  </main>
+  <script src="error-report.js"></script>
+  <script src="reversi.js"></script>
+  <script src="update-prompt.js"></script>
+</body>
+</html>

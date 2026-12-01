@@ -9284,3 +9284,82 @@ describe('Snakes & Ladders (2026-11-30)', () => {
     } finally { await s.stop(); }
   });
 });
+
+describe('Reversi (2026-11-30)', () => {
+  test('random legal games end correctly; illegal/out-of-turn moves refused; leaving forfeits', async () => {
+    const { code } = await joinRoom('RvHost');
+    const players = [];
+    for (const name of ['RvOne', 'RvTwo']) {
+      const ws = await connectWs();
+      send(ws, { type: 'rv-join', code, name });
+      const init = await waitFor(ws, (m) => m.type === 'rv-init');
+      players.push({ ws, id: init.id, name });
+      await sleep(150);
+    }
+    const started = waitFor(players[1].ws, (m) => m.type === 'rv-state' && m.phase === 'playing');
+    send(players[0].ws, { type: 'rv-start' });
+    let st = await started;
+    assert.deepEqual(st.count, { b: 2, w: 2 });
+    assert.equal(st.turn, 'b');
+    assert.equal(st.moves.length, 4, 'black has 4 opening moves');
+    const colorOf = (s, id) => s.players.find((p) => p.id === id).color;
+    const blackP = players.find((p) => colorOf(st, p.id) === 'b');
+    const whiteP = players.find((p) => p !== blackP);
+    // white can't move on black's turn, and black can't play a non-glowing square
+    send(whiteP.ws, { type: 'rv-move', r: 2, c: 3 });
+    send(blackP.ws, { type: 'rv-move', r: 0, c: 0 });
+    assert.match((await waitFor(blackP.ws, (m) => m.type === 'rv-error')).message, /can't go there/);
+    let moves = 0;
+    while (st.phase === 'playing' && moves < 70) {
+      const mover = st.turn === 'b' ? blackP : whiteP;
+      const [r, c] = st.moves[Math.floor(Math.random() * st.moves.length)];
+      const before = st.count.b + st.count.w;
+      const next = waitFor(mover.ws, (m) => m.type === 'rv-state' && m.last && m.last.r === r && m.last.c === c);
+      send(mover.ws, { type: 'rv-move', r, c });
+      const ns = await next;
+      assert.equal(ns.count.b + ns.count.w, before + 1, 'one new disc per move');
+      assert.ok(ns.last.flips.length >= 1, 'every move flips something');
+      st = ns;
+      moves++;
+    }
+    assert.equal(st.phase, 'over');
+    const { b, w } = st.count;
+    assert.equal(st.winner, b > w ? 'b' : w > b ? 'w' : null);
+    // play again, then a player leaves mid-game: the other wins by forfeit
+    const again = waitFor(players[0].ws, (m) => m.type === 'rv-state' && m.phase === 'playing' && m.count.b === 2);
+    send(players[0].ws, { type: 'rv-start' });
+    const st2 = await again;
+    const quitter = players[0];
+    const stayer = players[1];
+    const over = waitFor(stayer.ws, (m) => m.type === 'rv-state' && m.phase === 'over');
+    quitter.ws.close();
+    const o = await over;
+    assert.equal(o.winner, colorOf(st2, stayer.id));
+    stayer.ws.close();
+  });
+});
+
+describe('closing a game tab removes you from the new games (2026-11-30)', () => {
+  test('Snakes & Ladders, Bingo, Dots & Boxes and Reversi all clean up on disconnect', async () => {
+    const { code } = await joinRoom('TabCloser');
+    const games = [
+      ['sl', 'sl-state', (m) => m.players.length],
+      ['dab', 'dab-state', (m) => m.players.length],
+      ['rv', 'rv-state', (m) => m.players.length],
+      ['bingo', 'bingo-players', (m) => m.players.length],
+    ];
+    for (const [prefix, stateType, count] of games) {
+      const stay = await connectWs();
+      send(stay, { type: `${prefix}-join`, code, name: `Stay-${prefix}` });
+      await waitFor(stay, (m) => m.type === `${prefix}-init`);
+      const go = await connectWs();
+      send(go, { type: `${prefix}-join`, code, name: `Go-${prefix}` });
+      await waitFor(stay, (m) => m.type === stateType && count(m) === 2);
+      const after = waitFor(stay, (m) => m.type === stateType && count(m) === 1);
+      go.close();
+      await after;
+      stay.close();
+      await sleep(100);
+    }
+  });
+});
