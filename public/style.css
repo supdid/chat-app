@@ -3488,3 +3488,12 @@ body.holiday-hats .avatar.small::before { top: -9px; right: -3px; width: 5px; he
 .fun-heading { grid-column: 1 / -1; font-size: 0.78rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.75; margin: 0.35rem 0 0.05rem; }
 .fun-heading:first-child { margin-top: 0; }
 .system.private-system { white-space: pre-line; text-align: left; }
+
+/* 💌 /capsule */
+.capsule-card { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; padding: 0.3rem 0.5rem; text-align: center; }
+.capsule-icon { font-size: 2.4rem; line-height: 1.1; }
+.capsule-intro { font-size: 0.9rem; opacity: 0.85; }
+.capsule-left { font-weight: 800; color: #ffd166; }
+.capsule-words { font-size: 1.1rem; font-weight: 700; white-space: pre-wrap; word-break: break-word; }
+.capsule-card.pop .capsule-icon { animation: gift-pop 0.5s ease-out; }
+body.less-motion .capsule-card.pop .capsule-icon { animation: none; }

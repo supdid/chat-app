@@ -10278,3 +10278,47 @@ describe('stream replay low-disk warning (2026-12-01)', () => {
     } finally { await s2.stop(); }
   });
 });
+
+describe('time capsules (2026-12-01)', () => {
+  test('sealed words stay hidden until the capsule opens, then appear for everyone', async () => {
+    const s = await startTestServer({ CAPSULE_ALLOW_SECONDS: '1', SCHEDULE_INTERVAL_MS: '300' }, 3262);
+    try {
+      const conn = () => new Promise((res) => { const w = new WebSocket('ws://localhost:3262'); w.on('open', () => res(w)); });
+      const a = await conn();
+      send(a, { type: 'join-server', username: 'CapA' });
+      await waitFor(a, (m) => m.type === 'joined-server');
+      send(a, { type: 'create-room' });
+      const { code } = await waitFor(a, (m) => m.type === 'joined-room');
+      const b = await conn();
+      send(b, { type: 'join-server', username: 'CapB' });
+      await waitFor(b, (m) => m.type === 'joined-server');
+      send(b, { type: 'join-room', code });
+      await waitFor(b, (m) => m.type === 'joined-room');
+      send(a, { type: 'message', text: '/capsule 2s top secret plans' });
+      const sealed = await waitFor(b, (m) => m.type === 'message' && m.kind === 'capsule');
+      assert.equal(sealed.meta.sealed, true);
+      assert.ok(!JSON.stringify(sealed).includes('top secret'), 'words are not sent while sealed');
+      const opened = await waitFor(b, (m) => m.type === 'capsule-opened' && m.messageId === sealed.id, 8000);
+      assert.equal(opened.meta.words, 'top secret plans');
+      assert.match((await waitFor(b, (m) => m.type === 'system' && /time capsule just opened/.test(m.text))).text, /top secret plans/);
+      // rejoining shows it opened
+      const c = await conn();
+      send(c, { type: 'join-server', username: 'CapC' });
+      await waitFor(c, (m) => m.type === 'joined-server');
+      send(c, { type: 'join-room', code });
+      const joined = await waitFor(c, (m) => m.type === 'joined-room');
+      assert.equal(joined.messages.find((m) => m.id === sealed.id).meta.words, 'top secret plans');
+      a.close(); b.close(); c.close();
+    } finally { await s.stop(); }
+  });
+  test('default capsule opens on New Year’s Day', async () => {
+    const { ws: a, code } = await joinRoom('CapD');
+    const b = await joinExistingRoom('CapE', code);
+    send(a, { type: 'message', text: '/capsule see you next year' });
+    const m = await waitFor(b, (x) => x.type === 'message' && x.kind === 'capsule');
+    const d = new Date(m.meta.opensAt);
+    assert.equal(d.getUTCMonth(), 0); assert.equal(d.getUTCDate(), 1); assert.equal(d.getUTCHours(), 8);
+    assert.match(m.text, /January 1, \d{4}/);
+    a.close(); b.close();
+  });
+});

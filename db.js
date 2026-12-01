@@ -373,6 +373,13 @@ db.exec(`
     until INTEGER,
     PRIMARY KEY (key, room_code)
   );
+  -- 💌 Time capsules: a sealed message (its text is the message secret) that opens later.
+  CREATE TABLE IF NOT EXISTS capsules (
+    message_id TEXT PRIMARY KEY,
+    room_code TEXT NOT NULL,
+    opens_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_capsules_due ON capsules(opens_at);
   -- 🎅 Secret Santa: who's in, and (after the draw) who each person gives to.
   CREATE TABLE IF NOT EXISTS santa_entries (
     room_code TEXT NOT NULL,
@@ -1956,6 +1963,15 @@ function getRoomWrapped(code, since, until) {
   return { total, people, chatters, media, busiest, emojis };
 }
 
+// ---- 💌 Time capsules ----
+function addCapsule(messageId, code, opensAt) { db.prepare('INSERT OR REPLACE INTO capsules (message_id, room_code, opens_at) VALUES (?, ?, ?)').run(messageId, code, opensAt); }
+function takeDueCapsules(now) {
+  const rows = db.prepare('SELECT * FROM capsules WHERE opens_at <= ? ORDER BY opens_at LIMIT 100').all(now);
+  const del = db.prepare('DELETE FROM capsules WHERE message_id = ?');
+  db.transaction(() => { for (const r of rows) del.run(r.message_id); })();
+  return rows;
+}
+
 // ---- 🎅 Secret Santa ----
 try { db.prepare('ALTER TABLE santa_entries ADD COLUMN wish TEXT').run(); } catch (err) { /* already there */ }
 function getSanta(code) { return db.prepare('SELECT * FROM santa_entries WHERE room_code = ? ORDER BY joined_at').all(code); }
@@ -3082,6 +3098,7 @@ const deleteRoomCascade = db.transaction((code) => {
   db.prepare('DELETE FROM room_notes WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM room_pets WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM santa_entries WHERE room_code = ?').run(code);
+  db.prepare('DELETE FROM capsules WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM scheduled_messages WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM room_notify_prefs WHERE room_code = ?').run(code);
   db.prepare('DELETE FROM room_invite_uses WHERE token IN (SELECT token FROM room_invites WHERE room_code = ?)').run(code);
@@ -3398,6 +3415,8 @@ function getAccountByStreamKey(key) {
 }
 
 module.exports = {
+  addCapsule,
+  takeDueCapsules,
   getMyWrapped,
   getRoomWrapped,
   getSanta,

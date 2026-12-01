@@ -1100,6 +1100,12 @@ function handleServerMessage(data) {
       rerenderPollCard(data.messageId);
       break;
 
+    case 'capsule-opened': {
+      const el = document.getElementById(`msg-${data.messageId}`);
+      const holder = el && el.querySelector('.capsule-card');
+      if (holder) renderCapsule(holder.parentNode, { meta: data.meta, text: '' }, true);
+      break;
+    }
     case 'gift-updated': {
       const holder = document.querySelector(`#msg-${CSS.escape(data.messageId)} .gift-card`);
       if (holder) renderGift(holder.parentNode, data.messageId, data.meta, holder.dataset.own === '1', false, true);
@@ -2503,6 +2509,10 @@ function renderMessage(data, opts = {}) {
       tag.className = 'icebreaker-tag';
       tag.textContent = '🧊 Icebreaker';
       text.prepend(tag);
+    }
+    if (data.kind === 'capsule' && data.meta) {
+      bubble.classList.add('capsule-bubble');
+      renderCapsule(text, data);
     }
     if (data.kind === 'gift' && data.meta) {
       text.textContent = '';
@@ -7185,6 +7195,7 @@ const FUN_SECTIONS = [
     ['☃️', 'Snowball!', '/snowball', true],
     ['🎆', 'Fireworks', '/fireworks', true],
     ['🎅', 'Secret Santa', '/santa join', true],
+    ['💌', 'Time capsule', '/capsule Next year I want to ', false],
   ]],
   ['✏️ Make something', null, [
     ['📊', 'Poll', '/poll Question? option 1, option 2', false],
@@ -9288,6 +9299,7 @@ function notificationPreview(data) {
   if (data.kind === 'myquiz') return `❓ Quiz: ${data.text}`;
   if (data.kind === 'wheel') return String(data.text).replace(/\*\*/g, '');
   if (data.kind === 'gift') return data.text;
+  if (data.kind === 'capsule') return data.meta && !data.meta.sealed ? `📬 ${data.meta.words}` : data.text;
   return data.text || (data.mediaType ? `sent a${data.mediaType === 'image' ? 'n' : ''} ${data.mediaType}` : '');
 }
 
@@ -9493,6 +9505,33 @@ const NEW_GAMES = ['giftcatch', 'advent', 'dots', 'bingo', 'snakes', 'reversi', 
     }
   }
 })();
+
+// --- 💌 /capsule: sealed until its day, then the words appear right there ---
+function renderCapsule(holder, data, justOpened) {
+  const meta = data.meta || {};
+  const intro = data.text || (holder.querySelector('.capsule-intro') || {}).textContent || '';
+  holder.textContent = '';
+  const card = document.createElement('div');
+  card.className = 'capsule-card' + (meta.sealed ? ' sealed' : ' opened') + (justOpened ? ' pop' : '');
+  const icon = document.createElement('div'); icon.className = 'capsule-icon'; icon.textContent = meta.sealed ? '🔒💌' : '📬';
+  const top = document.createElement('div'); top.className = 'capsule-intro'; top.textContent = intro;
+  card.append(icon, top);
+  if (meta.sealed) {
+    const left = document.createElement('div'); left.className = 'capsule-left';
+    const ms = (meta.opensAt || 0) - Date.now();
+    const days = Math.ceil(ms / 86400000);
+    const hours = Math.ceil(ms / 3600000);
+    const mins = Math.ceil(ms / 60000);
+    left.textContent = ms <= 0 ? 'Opening any moment…' : days > 1 ? `Opens in ${days} days`
+      : hours > 1 ? `Opens in ${hours} hours` : mins > 1 ? `Opens in ${mins} minutes` : 'Opening any moment…';
+    card.appendChild(left);
+  } else {
+    const words = document.createElement('div'); words.className = 'capsule-words'; words.textContent = meta.words || '';
+    card.appendChild(words);
+    if (justOpened && typeof playScreenEffect === 'function') playScreenEffect('stars');
+  }
+  holder.appendChild(card);
+}
 
 // --- 🎁 /gift: a wrapped present; only the person it's for can tap to unwrap it ---
 function renderGift(holder, id, meta, isOwn, fromHistory, justOpened) {
@@ -10352,6 +10391,7 @@ function flushOutbox(code) {
 const WHATS_NEW_VERSION = '2026-12-01';
 const WHATS_NEW = [
   ['🎄', 'The holiday update', 'Open a door a day in the 🎄 Advent calendar (/advent), start a 🎅 Secret Santa (/santa join, then the host types /santa draw — add a /santa wish), send a present only your friend can unwrap (/gift @friend), throw a /snowball, try the /xmasquiz, and count down with /christmas.'],
+  ['🔒', 'Time capsule', '/capsule Next year I want to… seals a message for the room that opens on New Year’s Day. Or pick a time: /capsule 30d Hello future us!'],
   ['💌', 'Holiday card maker', 'Pick a snowy scene, write your message, add stickers and send the card to your room. ☰ menu or /card.'],
   ['🎁', 'Gift Catch', 'A new holiday arcade game: slide the sled to catch presents, grab golden stars and dodge the coal. Games menu → More.'],
   ['❄️', 'Let it snow', 'Santa hats on everyone’s avatars, gentle snowfall and new backgrounds (Winter night, Sunset, Galaxy, Candy…) — ☰ menu → My settings. Only you see them.'],
@@ -11259,6 +11299,7 @@ const SLASH_COMMANDS = [
   ['/gift', '@friend', 'Send a present only they can unwrap'],
   ['/wrapped', '', 'This room’s year in review'],
   ['/mywrapped', '', 'Your own year in review (only you see it)'],
+  ['/capsule', 'Next year I want to…', 'Seal a message that opens on New Year’s Day (or /capsule 30d …)'],
   ['/santa', '', 'See who you’re giving to (only you)'],
   ['/newyear', '', 'How long until New Year'],
   ['/fortune', '', 'Crack a fortune cookie'],

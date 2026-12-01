@@ -8083,6 +8083,26 @@ function resolveServerCommand(text, room = null, code = null, ws = null) {
     }
     return { kind: 'roll', text: lines.join('\n') };
   }
+  // 💌 /capsule [7d|2w|…] text — a sealed message for the room that opens later (default: New
+  // Year's Day 08:00 UTC = midnight on the US west coast, morning in Europe). The words are kept
+  // server-side (message secret) until it opens.
+  const cap = text.match(/^\/capsule\s+(?:(\d{1,3})\s*(d|days?|w|weeks?|s)\s+)?([\s\S]+)$/i);
+  if (cap && code) {
+    const words = cap[3].trim().slice(0, 500);
+    let opensAt;
+    if (cap[1]) {
+      const unit = cap[2][0].toLowerCase();
+      if (unit === 's' && !process.env.CAPSULE_ALLOW_SECONDS) return null; // tests only
+      opensAt = Date.now() + Number(cap[1]) * (unit === 'w' ? 7 * 86400000 : unit === 'd' ? 86400000 : 1000);
+      if (unit !== 's' && (Number(cap[1]) < 1 || opensAt - Date.now() > 366 * 86400000)) return { privateReply: '💌 A capsule can open in 1 day up to a year — e.g. /capsule 30d Hello future me!' };
+    } else {
+      const y = new Date().getUTCFullYear();
+      opensAt = Date.UTC(y + 1, 0, 1, 8, 0, 0);
+    }
+    if (!words) return null;
+    const when = new Date(opensAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/Los_Angeles' });
+    return { kind: 'capsule', text: `💌 sealed a time capsule — it opens on ${when}`, meta: { opensAt, sealed: true }, secret: words, capsule: { opensAt } };
+  }
   // 🎁 /gift @name — a wrapped present only they can open (or /gift alone: first to tap gets it).
   // What's inside is picked now but kept server-side (message secret) until it's unwrapped.
   const gift = text.match(/^\/gift(?:\s+@?(.{1,30}?))?\s*$/i);
@@ -13564,7 +13584,8 @@ wss.on('connection', (ws, req) => {
       room.history.push(entry);
       if (room.history.length > HISTORY_LIMIT) room.history.shift();
       db.insertMessage({ id: entry.id, roomCode: ws.room, name: entry.name, text: entry.text, mediaUrl: entry.mediaUrl, mediaType: entry.mediaType, replyToId, at: entry.at, accountId: ws.accountId || null, kind, meta });
-      if (secret != null) db.setMessageSecret(entry.id, secret);
+      if (secret != null) db.setMessageSecret(entry.id, kind === 'capsule' ? applyWordFilter(slowRoom, secret) : secret);
+      if (kind === 'capsule' && meta) db.addCapsule(entry.id, ws.room, meta.opensAt);
       db.upsertRoom(ws.room);
       broadcastRoom(ws.room, entry);
       pushNewMessage(ws.room, entry);
@@ -13596,7 +13617,7 @@ wss.on('connection', (ws, req) => {
       // supported poll feature and this generic free-text path has no shape validation, so
       // allowing it here would let a user corrupt their own poll the same way the message
       // handler above now guards against on creation.
-      if (!target || target.room_code !== ws.room || !ownsMessage(target, ws) || target.deleted || target.media_type === 'poll' || target.kind === 'roll' || target.kind === 'countdown' || target.kind === 'checklist' || target.kind === 'icebreaker' || target.kind === 'story' || target.kind === 'watch' || target.kind === 'ttal' || target.kind === 'myquiz' || target.kind === 'wheel' || target.kind === 'gift') return;
+      if (!target || target.room_code !== ws.room || !ownsMessage(target, ws) || target.deleted || target.media_type === 'poll' || target.kind === 'roll' || target.kind === 'countdown' || target.kind === 'checklist' || target.kind === 'icebreaker' || target.kind === 'story' || target.kind === 'watch' || target.kind === 'ttal' || target.kind === 'myquiz' || target.kind === 'wheel' || target.kind === 'gift' || target.kind === 'capsule') return;
       db.updateMessageText(messageId, text);
       const entry = room && room.history.find((m) => m.id === messageId);
       if (entry) { entry.text = text; entry.edited = true; }
@@ -13941,6 +13962,29 @@ function sendDueScheduledMessages() {
   }
 }
 setInterval(sendDueScheduledMessages, Number(process.env.SCHEDULE_INTERVAL_MS) || 15 * 1000);
+
+// 💌 Open time capsules whose day has come: reveal the words in place and tell the room.
+function openDueCapsules() {
+  for (const c of db.takeDueCapsules(Date.now())) {
+    try {
+      const target = db.getMessage(c.message_id);
+      if (!target || target.deleted || target.kind !== 'capsule') continue;
+      let meta; try { meta = JSON.parse(target.meta) || {}; } catch { meta = {}; }
+      const words = db.getMessageSecret(c.message_id);
+      if (words == null) continue;
+      meta.sealed = false; meta.words = String(words); meta.openedAt = Date.now();
+      db.setMessageMeta(c.message_id, meta);
+      const live = rooms.get(c.room_code);
+      const entry = live && live.history.find((m) => m.id === c.message_id);
+      if (entry) entry.meta = meta;
+      broadcastRoom(c.room_code, { type: 'capsule-opened', messageId: c.message_id, meta });
+      broadcastRoom(c.room_code, { type: 'system', text: `📬 ${target.name}'s time capsule just opened: “${meta.words.length > 120 ? `${meta.words.slice(0, 117)}…` : meta.words}”`, at: Date.now() });
+    } catch (err) {
+      reportError('server', err, { where: 'openDueCapsules' });
+    }
+  }
+}
+setInterval(openDueCapsules, Number(process.env.SCHEDULE_INTERVAL_MS) || 15 * 1000);
 
 function sendDueReminders() {
   for (const r of db.takeDueReminders(Date.now())) {
