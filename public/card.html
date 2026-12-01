@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Holiday Card Maker · Valk</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="card.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0a1428">
+</head>
+<body>
+  <a id="back-link" href="index.html">&larr; Back to chat</a>
+  <main id="app">
+    <h1>💌 Holiday Card Maker</h1>
+    <canvas id="card" width="800" height="560" aria-label="Your card"></canvas>
+    <p class="muted small">Drag stickers to move them. Tap a sticker twice to remove it.</p>
+    <section class="panel">
+      <h2>1. Pick a picture</h2>
+      <div id="scenes" class="chips" role="radiogroup" aria-label="Picture"></div>
+    </section>
+    <section class="panel">
+      <h2>2. Write your message</h2>
+      <label class="field">Big words
+        <select id="title-select">
+          <option>Merry Christmas!</option>
+          <option>Happy Holidays!</option>
+          <option>Happy New Year!</option>
+          <option>Season's Greetings!</option>
+          <option>Let it snow!</option>
+          <option value="custom">✏️ Write my own…</option>
+        </select>
+      </label>
+      <input id="title-custom" class="hidden" type="text" maxlength="28" placeholder="Your big words">
+      <label class="field">Little message
+        <input id="message-input" type="text" maxlength="60" placeholder="To Ana — love from Ben 💛">
+      </label>
+    </section>
+    <section class="panel">
+      <h2>3. Add stickers</h2>
+      <div id="stickers" class="chips stickers"></div>
+      <button id="clear-stickers" type="button" class="secondary">Remove all stickers</button>
+    </section>
+    <div class="actions">
+      <button id="send-btn" type="button" class="primary">📨 Send to the chat</button>
+      <button id="download-btn" type="button" class="secondary">⬇️ Download</button>
+    </div>
+    <p id="status" class="muted" aria-live="polite"></p>
+  </main>
+  <script src="error-report.js"></script>
+  <script src="card.js"></script>
+  <script src="update-prompt.js"></script>
+</body>
+</html>

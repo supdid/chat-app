@@ -99,6 +99,7 @@ const snakeLink = document.getElementById('snake-link');
 const g2048Link = document.getElementById('g2048-link');
 const whiteboardLink = document.getElementById('whiteboard-link');
 const flipbookLink = document.getElementById('flipbook-link');
+const cardLink = document.getElementById('card-link');
 const helloLink = document.getElementById('hello-link');
 const micBtn = document.getElementById('mic-btn');
 const voiceClipBtn = document.getElementById('voice-clip-btn');
@@ -3781,6 +3782,7 @@ function updateGameLinks() {
   g2048Link.href = `2048.html${params}`;
   whiteboardLink.href = `whiteboard.html${params}`;
   flipbookLink.href = `flipbook.html${params}`;
+  cardLink.href = `card.html${params}`;
   helloLink.href = `hello.html${params}`;
 }
 
@@ -6771,6 +6773,7 @@ function handleReminderCommand(raw) {
     return true;
   }
   if (/^\/advent\s*$/i.test(raw)) { location.href = 'advent.html'; return true; }
+  if (/^\/card\s*$/i.test(raw)) { location.href = document.getElementById('card-link').href; return true; }
   if (/^\/daily\s*$/i.test(raw)) {
     location.href = document.getElementById('daily-link').href; // today's Valk Daily, with this room for sharing
     return true;
@@ -7194,6 +7197,7 @@ const FUN_ITEMS = [
   ['🏙️', 'Skyline Stack', 'A new one-tap game: drop each sliding block on the tower — the overhang gets sliced off. How high can you build? (Games → More)'],
   ['📅', 'Valk Daily', '/daily', true],
   ['🎄', 'Advent calendar', '/advent', true],
+  ['💌', 'Holiday card', '/card', true],
   ['☃️', 'Snowball!', '/snowball', true],
   ['🎆', 'Fireworks', '/fireworks', true],
   ['🎄', 'Christmas quiz', '/xmasquiz', true],
@@ -7223,6 +7227,7 @@ function buildFunPicker() {
       closeFunPicker();
       if (cmd === '/daily') { location.href = document.getElementById('daily-link').href; return; }
       if (cmd === '/advent') { location.href = 'advent.html'; return; }
+      if (cmd === '/card') { location.href = document.getElementById('card-link').href; return; }
       if (now) {
         if (roomHostsOnlyLocked()) { showAppToast('Only hosts can post in this room'); return; }
         wsSendOrWarnDisconnected({ type: 'message', text: cmd });
@@ -10329,6 +10334,7 @@ function flushOutbox(code) {
 const WHATS_NEW_VERSION = '2026-12-01';
 const WHATS_NEW = [
   ['🎄', 'The holiday update', 'Open a door a day in the 🎄 Advent calendar (/advent), start a 🎅 Secret Santa (/santa join, then the host types /santa draw — add a /santa wish), send a present only your friend can unwrap (/gift @friend), throw a /snowball, try the /xmasquiz, and count down with /christmas.'],
+  ['💌', 'Holiday card maker', 'Pick a snowy scene, write your message, add stickers and send the card to your room. ☰ menu or /card.'],
   ['🎁', 'Gift Catch', 'A new holiday arcade game: slide the sled to catch presents, grab golden stars and dodge the coal. Games menu → More.'],
   ['❄️', 'Let it snow', 'Santa hats on everyone’s avatars, gentle snowfall and new backgrounds (Winter night, Sunset, Galaxy, Candy…) — ☰ menu → My settings. Only you see them.'],
   ['🐣', 'Room pets', '/adopt an egg for your room — it hatches and grows as everyone chats. Keep it happy with /feed and /pat.'],
@@ -11244,6 +11250,7 @@ const SLASH_COMMANDS = [
   ['/petname', 'Sparkle', 'Rename the room pet (host)'],
   ['/daily', '', 'Open today’s Valk Daily puzzles'],
   ['/advent', '', 'Open today’s Advent calendar door'],
+  ['/card', '', 'Make a holiday card for the room'],
   ['/rate', 'pineapple pizza', 'Valk rates anything out of 10'],
   ['/compliment', '@friend', 'Send someone a nice compliment'],
   ['/skip', '', 'Give up on the current quiz (shows the answer)'],
