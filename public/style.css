@@ -3498,3 +3498,9 @@ body.holiday-hats .avatar.small::before { top: -9px; right: -3px; width: 5px; he
 .capsule-card.pop .capsule-icon { animation: gift-pop 0.5s ease-out; }
 body.less-motion .capsule-card.pop .capsule-icon { animation: none; }
 :root[data-theme="light"] .capsule-left { color: #b45309; }
+
+/* Start screen: name box as wide as the Continue button, with a little gap */
+#login-form { display: flex; flex-direction: column; gap: 0.6rem; }
+#login-form input { width: 100%; box-sizing: border-box; }
+.season-note { margin: -0.2rem 0 0.8rem; font-size: 0.85rem; font-weight: 600; color: #ffd166; text-align: center; }
+:root[data-theme="light"] .season-note { color: #b45309; }

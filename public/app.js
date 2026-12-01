@@ -9360,6 +9360,9 @@ function applyMyBackground(name) {
   });
 })();
 
+// 🎄 December-only line on the start screen
+(function () { const n = document.getElementById('season-note'); if (n && new Date().getMonth() === 11) n.classList.remove('hidden'); })();
+
 // --- 🎅 Holiday hats: on by default from Dec 1–26 unless you switch them off (this device only) ---
 (function () {
   const box = document.getElementById('holiday-hats-input');
