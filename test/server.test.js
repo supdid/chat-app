@@ -10258,3 +10258,23 @@ describe('/mywrapped (2026-12-01)', () => {
     a.close(); b.close();
   });
 });
+
+describe('stream replay low-disk warning (2026-12-01)', () => {
+  test('stream-key reports replayDiskFull when the disk is below the replay threshold', async () => {
+    const huge = String(1024 ** 5); // 1 PB: never enough free space
+    const s = await startTestServer({ REPLAY_MIN_FREE_BYTES: huge }, 3261);
+    try {
+      const base = 'http://localhost:3261';
+      const token = (await fetch(`${base}/auth/signup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'DiskStreamer', password: 'pass1234', email: 'diskstreamer@test.com' }) }).then((r) => r.json())).token;
+      const info = await fetch(`${base}/api/scorpture/stream-key`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json());
+      assert.equal(info.replayDiskFull, true);
+    } finally { await s.stop(); }
+    const s2 = await startTestServer({}, 3261);
+    try {
+      const base = 'http://localhost:3261';
+      const token = (await fetch(`${base}/auth/signup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'DiskStreamer2', password: 'pass1234', email: 'diskstreamer2@test.com' }) }).then((r) => r.json())).token;
+      const info = await fetch(`${base}/api/scorpture/stream-key`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json());
+      assert.equal(typeof info.replayDiskFull, 'boolean');
+    } finally { await s2.stop(); }
+  });
+});

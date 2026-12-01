@@ -1738,6 +1738,7 @@ async function renderStreamKeyPage() {
         </div>
         <button id="obs-key-reset" class="pill-btn ghost danger-text">🔄 Reset stream key</button>
         <label class="stream-replay-toggle"><input id="obs-replays-input" type="checkbox"${info.saveReplays ? ' checked' : ''}> 🔴 Save my streams as replays — when you click Stop Streaming, the stream is added to your channel as a video (streams under 30 seconds aren't kept; you can delete replays like any video)</label>
+        ${info.saveReplays && info.replayDiskFull ? '<p class="stream-key-hint replay-disk-warn">⚠️ The server is nearly out of space, so new streams <b>won’t be saved as replays</b> right now. Deleting some old replays from your channel frees space.</p>' : ''}
       </div>
       <div class="stream-key-card">
         <h2>💬 Chat box for OBS</h2>

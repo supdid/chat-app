@@ -959,3 +959,4 @@ a { color: inherit; text-decoration: none; }
 .next-stream-countdown { font-weight: 700; color: #e0506a; font-variant-numeric: tabular-nums; }
 .channel-tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.9rem 0 0.6rem; }
 .channel-tab.active { background: #ff7a3d; color: #fff; }
+.replay-disk-warn { color: #b45309; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 8px; padding: 0.45rem 0.6rem; }

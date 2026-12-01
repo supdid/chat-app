@@ -3482,6 +3482,8 @@ app.get('/api/scorpture/stream-key', (req, res) => {
     localServerUrl: `rtmp://localhost:${RTMP_PORT}/live`,
     obsLive: !!(stream && stream.obs),
     saveReplays: info.saveReplays,
+    // replays are skipped when the server is low on space — say so instead of failing silently
+    replayDiskFull: !hasDiskRoomForReplay(),
   });
 });
 
@@ -3593,7 +3595,7 @@ app.get('/scorpture-hls/:username/:file', (req, res) => {
 
 const REPLAY_MAX_SECONDS = 6 * 60 * 60;
 const REPLAY_MIN_SECONDS = 30;
-const REPLAY_MIN_FREE_BYTES = 3 * 1024 * 1024 * 1024;
+const REPLAY_MIN_FREE_BYTES = Number(process.env.REPLAY_MIN_FREE_BYTES) || 3 * 1024 * 1024 * 1024; // env: tests only
 function hasDiskRoomForReplay() {
   try {
     const st = fs.statfsSync(path.join(__dirname, 'public/uploads'));
