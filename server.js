@@ -1433,8 +1433,19 @@ function dailyRng(seed) {
   return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 function dailyHash(answer) { return crypto.createHash('sha256').update(`valk-daily|${quizNorm(answer)}`).digest('hex'); }
+// In December the word is a holiday one — a different word each day of the month.
+const DAILY_HOLIDAY_WORDS = ['snowman', 'sleigh', 'reindeer', 'mittens', 'candle', 'cookie', 'present', 'ribbon',
+  'winter', 'tinsel', 'carols', 'wreath', 'stocking', 'chimney', 'icicle', 'blizzard', 'cocoa', 'scarf', 'jingle',
+  'holly', 'elves', 'ornament', 'festive', 'mistletoe', 'snowflake', 'gingerbread', 'lantern', 'parcel', 'frosty',
+  'penguin', 'firework', 'midnight'];
+function dailyWord(date) {
+  const [y, m, d] = date.split('-').map(Number);
+  if (m === 12 && date >= '2026-12-02') return DAILY_HOLIDAY_WORDS[(d - 1 + (y % 3) * 7) % DAILY_HOLIDAY_WORDS.length];
+  return SCRAMBLE_WORDS[dailySeed(date, 'word') % SCRAMBLE_WORDS.length];
+}
 function dailyPuzzles(date) {
-  const word = SCRAMBLE_WORDS[dailySeed(date, 'word') % SCRAMBLE_WORDS.length];
+  const word = dailyWord(date);
+  const holiday = date.slice(5, 7) === '12' && date >= '2026-12-02'; // Daily #1 (Dec 1) was already live with a regular word
   const rng = dailyRng(dailySeed(date, 'shuffle'));
   let letters = word.split('');
   for (let tries = 0; tries < 10; tries++) {
@@ -1444,7 +1455,7 @@ function dailyPuzzles(date) {
   const [emoji, what, emojiAnswers] = EMOJI_QUIZ[dailySeed(date, 'emoji') % EMOJI_QUIZ.length];
   const [flag, flagAnswers] = FLAG_QUIZ[dailySeed(date, 'flag') % FLAG_QUIZ.length];
   return [
-    { type: 'scramble', title: '🔤 Unscramble', prompt: letters.join('').toUpperCase(), hint: `${word.length} letters, starts with ${word[0].toUpperCase()}`, hashes: [dailyHash(word)] },
+    { type: 'scramble', title: holiday ? '🎄 Unscramble the holiday word' : '🔤 Unscramble', prompt: letters.join('').toUpperCase(), hint: `${word.length} letters, starts with ${word[0].toUpperCase()}`, hashes: [dailyHash(word)] },
     { type: 'emoji', title: '🧩 Emoji quiz', prompt: emoji, hint: `It's ${what}`, hashes: emojiAnswers.map(dailyHash), reveal: null },
     { type: 'flag', title: '🏳️ Flag', prompt: flag, hint: 'Which country?', hashes: flagAnswers.map(dailyHash) },
   ];
@@ -1507,7 +1518,7 @@ app.get('/api/daily', (req, res) => {
 app.get('/api/daily/answers', (req, res) => {
   const date = String(req.query.date || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date >= dailyToday()) { res.status(400).json({ error: 'Only past days' }); return; }
-  const word = SCRAMBLE_WORDS[dailySeed(date, 'word') % SCRAMBLE_WORDS.length];
+  const word = dailyWord(date);
   const emoji = EMOJI_QUIZ[dailySeed(date, 'emoji') % EMOJI_QUIZ.length];
   const flag = FLAG_QUIZ[dailySeed(date, 'flag') % FLAG_QUIZ.length];
   res.json({ date, answers: [word, emoji[2][0], flag[1][0]] });
