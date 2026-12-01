@@ -10291,28 +10291,26 @@ function flushOutbox(code) {
 
 
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
-const WHATS_NEW_VERSION = '2026-11-30';
+const WHATS_NEW_VERSION = '2026-12-01';
 const WHATS_NEW = [
-  ['🎀', 'Send a present', '/gift @friend wraps up a surprise only they can open — tap to unwrap! (/gift alone: first to tap gets it.)'],
-  ['🎁', 'Gift Catch', 'A new holiday arcade game: slide the sled to catch presents, grab golden stars, dodge the coal. Games menu → More.'],
-  ['🎁', 'Room Wrapped', 'Type /wrapped to see this room’s year: messages, top chatters, favourite reactions and the busiest day.'],
-  ['🎄', 'Advent calendar', 'A new door every day until Christmas — jokes, facts and things to try. Type /advent or find it in the games menu.'],
-  ['🎅', 'Secret Santa', 'Everyone types /santa join, the host types /santa draw, and each person privately finds out who they’re giving a gift to. /santa shows yours again.'],
-  ['❄️', 'Winter is here', 'Turn on ❄️ Let it snow or the Winter night background (☰ menu → My settings), and try /christmas or /newyear for a countdown.'],
+  ['🎄', 'The holiday update', 'Open a door a day in the 🎄 Advent calendar (/advent), start a 🎅 Secret Santa (/santa join, then the host types /santa draw — add a /santa wish), send a present only your friend can unwrap (/gift @friend), throw a /snowball, and count down with /christmas.'],
+  ['🎁', 'Gift Catch', 'A new holiday arcade game: slide the sled to catch presents, grab golden stars and dodge the coal. Games menu → More.'],
+  ['❄️', 'Let it snow', 'Gentle snowfall and new backgrounds (Winter night, Sunset, Galaxy, Candy…) — ☰ menu → My settings. Only you see them.'],
+  ['🐣', 'Room pets', '/adopt an egg for your room — it hatches and grows as everyone chats. Keep it happy with /feed and /pat.'],
+  ['📊', 'Room Wrapped', 'Type /wrapped to see this room’s year: messages, top chatters, favourite reactions and the busiest day.'],
+  ['🎡', 'Spin the wheel', 'Can’t decide? /wheel pizza, tacos, sushi — everyone watches it spin.'],
+];
+// Older entries, folded under "Earlier updates".
+const WHATS_NEW_EARLIER = [
   ['📅', 'Valk Daily', 'Three quick puzzles a day — the same for everyone. Keep your streak going and share your score in chat! (Games → Puzzles)'],
   ['🤖', 'Play solo vs Valk Bot', 'No one around? Chess, Checkers, Mancala, Tic-Tac-Toe, Connect Four, Reversi, Dots & Boxes, Battleship and Snakes & Ladders all have a 🤖 Play vs Valk Bot button now.'],
-  ['🐣', 'Room pets', '/adopt an egg for your room — it hatches and grows as you chat. Keep it happy with /feed and /pat, check on it with /pet.'],
   ['🎲', '7 new games to play together', 'Dots & Boxes, Bingo, Snakes & Ladders, Reversi, Battleship, Checkers and Mancala — find them under “Board games” in the menu (look for NEW), or /play bingo'],
   ['🧠', 'Chat quiz games', '/scramble, /mathrace, /emojiquiz, /flagquiz, /capitals and /whosaid (guess who said an old message!). First to type the answer wins a point.'],
   ['❓', 'Make your own quiz', '/quiz Biggest planet? | Mars | *Jupiter | Earth — the * marks the right answer (only you see it). Everyone taps, then you reveal.'],
   ['🐿️', 'Voice message effects', 'After recording 🎙️ you can listen back and add Chipmunk, Deep, Giant, Robot, Echo or Radio before sending.'],
   ['📝', 'Room notes', 'A shared notepad for every room (☰ menu → Room notes) for plans, rules and lists.'],
-  ['🖼️', 'Pick your own background', 'Sunset, Ocean, Galaxy, Forest, Candy or plain — ☰ menu → My settings. Only you see it.'],
   ['🔳', 'Easier to read', 'High contrast, an easy-reading font and less motion — in the room menu next to Text size.'],
-  ['🥠', 'Little extras', '/wheel pizza, tacos, sushi (spin to decide!), /fortune cookies, /rate anything out of 10, /compliment @friend'],
-];
-// Older entries, folded under "Earlier updates".
-const WHATS_NEW_EARLIER = [
+  ['🥠', 'Little extras', '/fortune cookies, /rate anything out of 10, /compliment @friend'],
   ['🔫', 'Reload: 4 new guns', 'Twinbore (break-open shotgun), Quarrel (crossbow), Triad (3-round burst) and Buzzsaw (minigun that spins up), each with its own hand-made reload. /play reload'],
   ['🧨', 'Reload: Arms Race', 'A longer Gun Game: work through all 13 weapons in a row, pistol to knife.'],
   ['🔤', 'Text styles', '/mock nO wAy, /upside flip it, /bubble ⓗⓘ, /tiny ᵖˢˢᵗ, /wide ｖｉｂｅｓ, /clap this 👏 is 👏 it'],
