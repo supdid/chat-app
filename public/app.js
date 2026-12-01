@@ -1094,7 +1094,7 @@ function handleServerMessage(data) {
     case 'ttal-updated': {
       const holder = document.querySelector(`#msg-${CSS.escape(data.messageId)} .ttal`);
       if (holder) renderTtal(holder.parentNode, data.messageId, data.meta, holder.dataset.own === '1');
-      if (data.meta.revealed && myProfile && data.by !== myProfile.name) showAppToast(`🤥 ${data.by} revealed the lie!`);
+      if (data.meta.revealed && myProfile && data.by !== myProfile.name) showAppToast(Array.isArray(data.meta.options) ? `❓ ${data.by} revealed the answer!` : `🤥 ${data.by} revealed the lie!`);
       break;
     }
 
@@ -2480,6 +2480,11 @@ function renderMessage(data, opts = {}) {
       bubble.classList.add('ttal-bubble');
       renderTtal(text, data.id, data.meta, isOwn);
     }
+    if (data.kind === 'myquiz' && data.meta && Array.isArray(data.meta.options)) {
+      text.textContent = '';
+      bubble.classList.add('ttal-bubble', 'myquiz-bubble');
+      renderTtal(text, data.id, data.meta, isOwn);
+    }
     if (data.kind === 'watch' && data.meta && data.meta.videoId) {
       text.textContent = '';
       bubble.classList.add('watch-bubble');
@@ -2836,7 +2841,7 @@ function makeMessageActions(data) {
     reportBtn.addEventListener('click', () => reportUser(data.name, data.id, data.text));
     actions.appendChild(reportBtn);
   }
-  if (isOwn && !data.mediaUrl && data.kind !== 'roll' && data.kind !== 'countdown' && data.kind !== 'checklist' && data.kind !== 'icebreaker' && data.kind !== 'story' && data.kind !== 'watch' && data.kind !== 'ttal') {
+  if (isOwn && !data.mediaUrl && data.kind !== 'roll' && data.kind !== 'countdown' && data.kind !== 'checklist' && data.kind !== 'icebreaker' && data.kind !== 'story' && data.kind !== 'watch' && data.kind !== 'ttal' && data.kind !== 'myquiz') {
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
     editBtn.className = 'msg-action-btn';
@@ -7123,6 +7128,7 @@ const FUN_ITEMS = [
   ['☑️', 'Checklist', '/todo List name: item 1, item 2', false],
   ['📖', 'Story', '/story Once upon a time, ', false],
   ['🤥', '2 truths & a lie', '/2truths true thing | *the lie | another true thing', false],
+  ['❓', 'Make a quiz', '/quiz Your question? | wrong answer | *right answer | wrong answer', false],
   ['📺', 'Watch together', '/watch ', false],
   ['⏳', 'Countdown', '/countdown 5m ', false],
   ['🎯', 'Number game', '/numbergame', true],
@@ -9191,6 +9197,7 @@ function notificationPreview(data) {
     try { return `📊 Poll: ${JSON.parse(data.text).question}`; } catch (err) { return '📊 Poll'; }
   }
   if (data.kind === 'me') return `* ${data.name} ${data.text}`;
+  if (data.kind === 'myquiz') return `❓ Quiz: ${data.text}`;
   return data.text || (data.mediaType ? `sent a${data.mediaType === 'image' ? 'n' : ''} ${data.mediaType}` : '');
 }
 
@@ -10066,6 +10073,7 @@ function flushOutbox(code) {
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
 const WHATS_NEW_VERSION = '2026-11-30';
 const WHATS_NEW = [
+  ['❓', 'Make your own quiz', '/quiz Biggest planet? | Mars | *Jupiter | Earth — the * marks the right answer (only you can see it). Everyone taps an answer, then you reveal who got it right.'],
   ['🗣️', 'Who said it?', '/whosaid — Valk picks an old message from this room and everyone guesses who said it. Plus /fortune 🥠, /rate anything ⭐ and /compliment @friend 💐'],
   ['🚢', 'Battleship', 'New 2-player game: shuffle your fleet, then take turns firing at each other’s waters. Sink all 5 ships to win! /play battleship'],
   ['📝', 'Room notes', 'Every room now has a shared notepad (☰ menu → Room notes) for plans, rules and lists. If two people edit at once, nobody’s changes get lost.'],
@@ -10544,18 +10552,30 @@ function makeBirthdayRow(acct) {
 
 // --- 🤥 Two truths and a lie (/2truths a | *lie | c) ---
 function renderTtal(container, messageId, meta, own) {
+  // Also draws /quiz cards (meta.question + meta.options, one right answer) — same voting and
+  // reveal flow, different words.
+  const isQuiz = Array.isArray(meta.options);
+  const choices = isQuiz ? meta.options : meta.statements;
+  const secretIndex = isQuiz ? meta.answer : meta.lie;
   container.textContent = '';
   const box = document.createElement('div');
-  box.className = 'ttal';
+  box.className = 'ttal' + (isQuiz ? ' myquiz' : '');
   box.dataset.own = own ? '1' : '';
   const votes = meta.votes || {};
   const voters = Object.keys(votes);
   const myVote = myProfile && Object.prototype.hasOwnProperty.call(votes, myProfile.name) ? votes[myProfile.name] : null;
   const head = document.createElement('div');
   head.className = 'ttal-head';
-  head.textContent = meta.revealed ? '🤥 Two truths and a lie — revealed!' : own ? '🤥 Your two truths and a lie — waiting for guesses' : '🤥 Two truths and a lie — tap the one you think is the lie';
+  if (isQuiz) head.textContent = meta.revealed ? '❓ Quiz — answer revealed!' : own ? '❓ Your quiz — waiting for answers' : '❓ Quiz — tap your answer';
+  else head.textContent = meta.revealed ? '🤥 Two truths and a lie — revealed!' : own ? '🤥 Your two truths and a lie — waiting for guesses' : '🤥 Two truths and a lie — tap the one you think is the lie';
   box.appendChild(head);
-  meta.statements.forEach((t, i) => {
+  if (isQuiz) {
+    const q = document.createElement('div');
+    q.className = 'myquiz-question';
+    q.textContent = meta.question;
+    box.appendChild(q);
+  }
+  choices.forEach((t, i) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'ttal-option';
@@ -10572,10 +10592,11 @@ function renderTtal(container, messageId, meta, own) {
     if (myVote === i) btn.classList.add('mine');
     if (meta.revealed) {
       btn.disabled = true;
-      btn.classList.add(i === meta.lie ? 'lie' : 'truth');
+      const hit = i === secretIndex;
+      btn.classList.add(isQuiz ? (hit ? 'right' : 'truth') : (hit ? 'lie' : 'truth'));
       const tag = document.createElement('b');
       tag.className = 'ttal-tag';
-      tag.textContent = i === meta.lie ? '🤥 LIE' : '✅ true';
+      tag.textContent = isQuiz ? (hit ? '✅ RIGHT' : '❌') : (hit ? '🤥 LIE' : '✅ true');
       btn.prepend(tag);
     } else if (own) {
       btn.disabled = true;
@@ -10585,16 +10606,17 @@ function renderTtal(container, messageId, meta, own) {
     box.appendChild(btn);
   });
   if (meta.revealed) {
-    const right = voters.filter((v) => votes[v] === meta.lie);
+    const right = voters.filter((v) => votes[v] === secretIndex);
     const res = document.createElement('div');
     res.className = 'ttal-result';
-    res.textContent = !voters.length ? 'Nobody guessed!' : right.length ? `🎯 Spotted it: ${right.join(', ')}` : '😈 Fooled everyone!';
+    if (isQuiz) res.textContent = !voters.length ? 'Nobody answered!' : right.length ? `🎯 Got it right: ${right.join(', ')}` : '😅 Nobody got it!';
+    else res.textContent = !voters.length ? 'Nobody guessed!' : right.length ? `🎯 Spotted it: ${right.join(', ')}` : '😈 Fooled everyone!';
     box.appendChild(res);
   } else if (own || isMod()) {
     const reveal = document.createElement('button');
     reveal.type = 'button';
     reveal.className = 'small-btn ttal-reveal';
-    reveal.textContent = `Reveal the lie${voters.length ? ` (${voters.length} guessed)` : ''}`;
+    reveal.textContent = `${isQuiz ? 'Reveal the answer' : 'Reveal the lie'}${voters.length ? ` (${voters.length} ${isQuiz ? 'answered' : 'guessed'})` : ''}`;
     reveal.addEventListener('click', () => wsSendOrWarnDisconnected({ type: 'ttal-reveal', messageId }));
     box.appendChild(reveal);
   }
@@ -10862,6 +10884,7 @@ const SLASH_COMMANDS = [
   ['/pick', 'pizza, tacos or sushi', 'Let Valk choose'],
   ['/me', 'waves', 'Say an action'],
   ['/todo', 'Groceries: milk, eggs, bread', 'Shared checklist anyone can tick'],
+  ['/quiz', 'Biggest planet? | Mars | *Jupiter | Earth', 'Your own quiz question (* marks the right answer, only you see it)'],
   ['/2truths', 'I have a cat | *I met a celebrity | I can juggle', 'Two truths and a lie (* marks the lie, only you see it)'],
   ['/watch', 'https://youtu.be/…', 'Watch a YouTube video in sync with the room'],
   ['/story', 'Once upon a time, a cat found a map…', 'Start a story everyone adds a line to'],

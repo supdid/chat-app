@@ -9519,3 +9519,31 @@ describe('Who said it? + fortune/rate/compliment (2026-11-30)', () => {
     } finally { await s.stop(); }
   });
 });
+
+describe('/quiz — make your own quiz (2026-11-30)', () => {
+  test('answer stays secret until reveal; votes; bad formats are plain text', async () => {
+    const { ws: a, code } = await joinRoom('QuizMaker');
+    const b = await joinExistingRoom('QuizTaker', code);
+    send(a, { type: 'message', text: '/quiz Biggest planet? | Mars | *Jupiter | Earth' });
+    const q = await waitFor(b, (m) => m.type === 'message' && m.kind === 'myquiz');
+    assert.equal(q.meta.question, 'Biggest planet?');
+    assert.deepEqual(q.meta.options, ['Mars', 'Jupiter', 'Earth']);
+    assert.equal(q.meta.answer, undefined, 'the right answer is not sent before the reveal');
+    assert.ok(!JSON.stringify(q).includes('*Jupiter'));
+    send(a, { type: 'ttal-vote', messageId: q.id, index: 0 });
+    assert.match((await waitFor(a, (m) => m.type === 'error')).message, /know the answer/);
+    send(b, { type: 'ttal-vote', messageId: q.id, index: 1 });
+    const voted = await waitFor(a, (m) => m.type === 'ttal-updated' && m.messageId === q.id);
+    assert.equal(voted.meta.votes.QuizTaker, 1);
+    send(b, { type: 'ttal-reveal', messageId: q.id }); // not the asker: ignored
+    await sleep(300);
+    send(a, { type: 'ttal-reveal', messageId: q.id });
+    const rev = await waitFor(b, (m) => m.type === 'ttal-updated' && m.meta.revealed);
+    assert.equal(rev.meta.answer, 1);
+    await sleep(300);
+    send(a, { type: 'message', text: '/quiz no star | a | b' });
+    const plain = await waitFor(b, (m) => m.type === 'message' && m.text === '/quiz no star | a | b');
+    assert.ok(!plain.kind);
+    a.close(); b.close();
+  });
+});

@@ -3426,3 +3426,6 @@ body.less-motion *, body.less-motion *::before, body.less-motion *::after {
 .games-grid .games-group-title:first-child { margin-top: 0; }
 .game-tile { position: relative; }
 .game-tile .new-badge { position: absolute; top: -6px; right: -4px; background: #ff4fa3; color: #fff; font-size: 0.62rem; font-weight: 900; letter-spacing: 0.05em; padding: 0.12rem 0.38rem; border-radius: 999px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); }
+.myquiz-bubble { border-left-color: #3b9dff; }
+.myquiz-question { font-weight: 700; font-size: 1rem; margin: 0.1rem 0 0.2rem; }
+.ttal-option.right { border-color: #34e89e; background: rgba(52, 232, 158, 0.16); }

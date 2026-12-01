@@ -207,6 +207,7 @@ function messagePreviewText(entry) {
   if (entry.kind === 'checklist') return `☑️ Checklist: ${entry.text}`;
   if (entry.kind === 'watch') return `📺 Watch together: ${entry.text}`;
   if (entry.kind === 'ttal') return '🤥 Two truths and a lie — can you spot the lie?';
+  if (entry.kind === 'myquiz') return `❓ Quiz: ${entry.text}`;
   if (entry.kind === 'story' && entry.meta) return `📖 Story: ${entry.meta.lines[0].t}`;
   return entry.text || (entry.mediaType ? `sent a${entry.mediaType === 'image' ? 'n' : ''} ${entry.mediaType}` : '');
 }
@@ -7029,6 +7030,18 @@ function resolveServerCommand(text, room = null, code = null) {
       if (statements.every(Boolean)) return { kind: 'ttal', text: 'Two truths and a lie', meta: { statements, votes: {}, revealed: false }, secret: String(starred[0]) };
     }
   }
+  // ❓ /quiz Question? | answer | *right answer | answer — like a poll, but one answer is right
+  // (only the asker knows which until they reveal it).
+  const myq = text.match(/^\/quiz\s+([\s\S]+)$/i);
+  if (myq) {
+    const parts = myq[1].split('|').map((p) => p.trim()).filter(Boolean);
+    const question = (parts.shift() || '').slice(0, 200);
+    const starred = parts.map((p, i) => (p.startsWith('*') ? i : -1)).filter((i) => i >= 0);
+    if (question && parts.length >= 2 && parts.length <= 6 && starred.length === 1) {
+      const options = parts.map((p) => p.replace(/^\*\s*/, '').slice(0, 100));
+      if (options.every(Boolean)) return { kind: 'myquiz', text: question, meta: { question, options, votes: {}, revealed: false }, secret: String(starred[0]) };
+    }
+  }
   const watch = text.match(/^\/watch\s+(\S+)\s*([\s\S]*)$/i);
   if (watch) {
     const videoId = youtubeIdFrom(watch[1]);
@@ -11580,22 +11593,23 @@ wss.on('connection', (ws, req) => {
       if (isWsMsgRateLimited(ws)) return;
       const messageId = String(msg.messageId || '');
       const target = db.getMessage(messageId);
-      if (!target || target.room_code !== ws.room || target.kind !== 'ttal' || target.deleted) return;
+      if (!target || target.room_code !== ws.room || (target.kind !== 'ttal' && target.kind !== 'myquiz') || target.deleted) return;
       let meta;
       try { meta = JSON.parse(target.meta); } catch { return; }
-      if (!meta || !Array.isArray(meta.statements) || meta.revealed) return;
+      const choices = meta && (target.kind === 'ttal' ? meta.statements : meta.options);
+      if (!meta || !Array.isArray(choices) || meta.revealed) return;
       if (msg.type === 'ttal-vote') {
         if (ownsMessage(target, ws)) { send(ws, { type: 'error', message: 'You know the answer already! 😉' }); return; }
         const i = Math.floor(+msg.index);
-        if (!Number.isInteger(i) || i < 0 || i > 2) return;
+        if (!Number.isInteger(i) || i < 0 || i >= choices.length) return;
         meta.votes = meta.votes || {};
         meta.votes[ws.profile.name] = i;
       } else {
         if (!ownsMessage(target, ws) && !isRoomMod(db.getRoom(ws.room), ws)) return;
-        const lie = Number(db.getMessageSecret(messageId));
-        if (!Number.isInteger(lie)) return;
+        const secretIndex = Number(db.getMessageSecret(messageId));
+        if (!Number.isInteger(secretIndex)) return;
         meta.revealed = true;
-        meta.lie = lie;
+        if (target.kind === 'myquiz') meta.answer = secretIndex; else meta.lie = secretIndex;
       }
       db.setMessageMeta(messageId, meta);
       const liveRoom = rooms.get(ws.room);
@@ -11989,6 +12003,7 @@ wss.on('connection', (ws, req) => {
       claimUpload(mediaUrl);
       if (kind === 'checklist' && meta) meta.items.forEach((it) => { it.t = applyWordFilter(slowRoom, it.t); });
       if (kind === 'ttal' && meta) meta.statements = meta.statements.map((t) => applyWordFilter(slowRoom, t));
+      if (kind === 'myquiz' && meta) { meta.question = applyWordFilter(slowRoom, meta.question); meta.options = meta.options.map((t) => applyWordFilter(slowRoom, t)); }
       if (kind === 'story' && meta) { meta.lines[0].by = ws.profile.name; meta.lines[0].t = applyWordFilter(slowRoom, meta.lines[0].t); }
 
       let replyToId = null;
@@ -12049,7 +12064,7 @@ wss.on('connection', (ws, req) => {
       // supported poll feature and this generic free-text path has no shape validation, so
       // allowing it here would let a user corrupt their own poll the same way the message
       // handler above now guards against on creation.
-      if (!target || target.room_code !== ws.room || !ownsMessage(target, ws) || target.deleted || target.media_type === 'poll' || target.kind === 'roll' || target.kind === 'countdown' || target.kind === 'checklist' || target.kind === 'icebreaker' || target.kind === 'story' || target.kind === 'watch' || target.kind === 'ttal') return;
+      if (!target || target.room_code !== ws.room || !ownsMessage(target, ws) || target.deleted || target.media_type === 'poll' || target.kind === 'roll' || target.kind === 'countdown' || target.kind === 'checklist' || target.kind === 'icebreaker' || target.kind === 'story' || target.kind === 'watch' || target.kind === 'ttal' || target.kind === 'myquiz') return;
       db.updateMessageText(messageId, text);
       const entry = room && room.history.find((m) => m.id === messageId);
       if (entry) { entry.text = text; entry.edited = true; }
@@ -12370,6 +12385,7 @@ function sendDueScheduledMessages() {
       if (entry.kind === 'story' && entry.meta) entry.meta.lines[0] = { t: applyWordFilter(dbRoom, entry.meta.lines[0].t), by: r.name };
       if (entry.kind === 'checklist' && entry.meta) entry.meta.items.forEach((it) => { it.t = applyWordFilter(dbRoom, it.t); });
       if (entry.kind === 'ttal' && entry.meta) entry.meta.statements = entry.meta.statements.map((t) => applyWordFilter(dbRoom, t));
+      if (entry.kind === 'myquiz' && entry.meta) { entry.meta.question = applyWordFilter(dbRoom, entry.meta.question); entry.meta.options = entry.meta.options.map((t) => applyWordFilter(dbRoom, t)); }
       db.insertMessage({ id: entry.id, roomCode: r.room_code, name: entry.name, text: entry.text, mediaUrl: null, mediaType: null, replyToId: null, at: entry.at, accountId: r.account_id || null, kind: entry.kind, meta: entry.meta });
       if (cmd && cmd.secret != null) db.setMessageSecret(entry.id, cmd.secret);
       db.upsertRoom(r.room_code);
