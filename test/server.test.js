@@ -9948,3 +9948,55 @@ describe('badges for the new games (2026-12-01)', () => {
     host.close(); me.close(); game.close();
   });
 });
+
+describe('Word Hunt (2026-12-01)', () => {
+  test('words are checked (dictionary + touching path); unique words get a bonus; scores reach the board', async () => {
+    const s = await startTestServer({ WH_ROUND_MS: '4000', WH_COUNTDOWN_MS: '100' }, 3256);
+    try {
+      const words = new Set(fs.readFileSync(path.join(__dirname, '..', 'data', 'wordhunt-words.txt'), 'utf8').split('\n').filter(Boolean));
+      const nb = (i) => { const r = Math.floor(i / 4), c = i % 4; const o = []; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { if (!dr && !dc) continue; const y = r + dr, x = c + dc; if (y >= 0 && y < 4 && x >= 0 && x < 4) o.push(y * 4 + x); } return o; };
+      const solve = (grid) => { // every dictionary word in the grid with one path each (short words only, enough for a test)
+        const out = new Map();
+        const walk = (p, str) => { if (str.length >= 3 && words.has(str) && !out.has(str)) out.set(str, p.slice()); if (str.length >= 5) return; for (const n of (p.length ? nb(p[p.length - 1]) : [...Array(16).keys()])) if (!p.includes(n)) { p.push(n); walk(p, str + grid[n]); p.pop(); } };
+        walk([], '');
+        return out;
+      };
+      const conn = () => new Promise((res) => { const w = new WebSocket('ws://localhost:3256'); w.on('open', () => res(w)); });
+      const a = await conn(); const b = await conn();
+      send(a, { type: 'wh-join', code: 'WHUNT', name: 'Ada' });
+      assert.equal((await waitFor(a, (m) => m.type === 'wh-init')).ready, true);
+      send(b, { type: 'wh-join', code: 'WHUNT', name: 'Bo' });
+      await waitFor(b, (m) => m.type === 'wh-init');
+      send(a, { type: 'wh-start' });
+      const go = await waitFor(b, (m) => m.type === 'wh-go');
+      const sol = solve(go.grid);
+      assert.ok(sol.size >= 3, `the grid has words (${sol.size})`);
+      const list = [...sol.entries()];
+      const [shared, sharedPath] = list[0];
+      const [onlyA, onlyAPath] = list[1];
+      send(a, { type: 'wh-word', word: shared, path: sharedPath });
+      assert.equal((await waitFor(a, (m) => m.type === 'wh-word-result')).result, 'ok');
+      send(b, { type: 'wh-word', word: shared, path: sharedPath });
+      assert.equal((await waitFor(b, (m) => m.type === 'wh-word-result')).result, 'ok');
+      send(a, { type: 'wh-word', word: onlyA, path: onlyAPath });
+      assert.equal((await waitFor(a, (m) => m.type === 'wh-word-result')).result, 'ok');
+      send(a, { type: 'wh-word', word: onlyA, path: onlyAPath });
+      assert.equal((await waitFor(a, (m) => m.type === 'wh-word-result')).result, 'again');
+      // right letters but not touching: reversed path order is still touching, so jumble it instead
+      const far = [0, 15, 5];
+      send(a, { type: 'wh-word', word: far.map((i) => go.grid[i]).join(''), path: far });
+      assert.equal((await waitFor(a, (m) => m.type === 'wh-word-result')).result, 'path');
+      const over = await waitFor(a, (m) => m.type === 'wh-over', 8000);
+      const ra = over.results.find((r) => r.name === 'Ada');
+      const rb = over.results.find((r) => r.name === 'Bo');
+      const pts = (w) => (w.length <= 4 ? 1 : w.length === 5 ? 2 : w.length === 6 ? 3 : w.length === 7 ? 5 : 11);
+      assert.equal(rb.score, pts(shared), 'shared word: no bonus');
+      assert.equal(ra.score, pts(shared) + pts(onlyA) + 1, 'unique word: +1');
+      assert.ok(ra.words.find((x) => x.w === onlyA).unique);
+      send(a, { type: 'wh-leaderboard' });
+      const lb = await waitFor(a, (m) => m.type === 'wh-leaderboard-result');
+      assert.deepEqual(lb.scores.map((x) => x.name).sort(), ['Ada', 'Bo']);
+      a.close(); b.close();
+    } finally { await s.stop(); }
+  });
+});

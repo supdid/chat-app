@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Word Hunt</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="wordhunt.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f1c2e">
+</head>
+<body>
+  <a id="back-link" href="index.html">&larr; Back to chat</a>
+  <main id="app">
+    <h1>🔠 Word Hunt</h1>
+    <p class="tagline">Drag through touching letters (any direction, diagonals too) to make words of 3+ letters. Everyone gets the same grid — 2 minutes!</p>
+    <div class="topline"><span id="status">Connecting…</span><span id="timer"></span></div>
+    <div id="grid" class="grid" aria-label="Letter grid"></div>
+    <div id="current" class="current" aria-live="polite">&nbsp;</div>
+    <form id="type-form" autocomplete="off"><input id="type-input" maxlength="16" placeholder="…or type a word and press Enter" aria-label="Type a word"><button type="submit">Add</button></form>
+    <div class="row"><span id="my-score">0 points</span><span id="my-count">0 words</span></div>
+    <div id="found" class="found"></div>
+    <div id="lobby" class="controls">
+      <button id="start-btn" class="primary" type="button">Start a round</button>
+      <button id="invite-btn" class="secondary" type="button">📣 Invite the chat room</button>
+    </div>
+    <section id="results" class="panel hidden"><h2>🏁 Results</h2><div id="results-body"></div></section>
+    <section class="panel"><h2>Players</h2><ul id="players" class="list plain"></ul></section>
+    <section class="panel"><h2>🏆 Best scores in this room</h2><ol id="leaderboard" class="list"><li class="muted">Loading…</li></ol></section>
+  </main>
+  <script src="error-report.js"></script>
+  <script src="wordhunt.js"></script>
+  <script src="update-prompt.js"></script>
+</body>
+</html>

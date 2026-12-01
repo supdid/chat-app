@@ -7109,6 +7109,99 @@ function leaveMc(ws) {
   ws.mcRoom = null;
 }
 
+// ---- 🔠 Word Hunt: everyone in the room gets the same 4×4 letter grid for 2 minutes and traces
+// words through touching letters (each tile once per word). Words must be 3+ letters and in the
+// dictionary (data/wordhunt-words.txt, a filtered SCOWL list — see its LICENSE file). Longer
+// words score more; at the end, words only you found score a bonus. ----
+const WH_ROUND_MS = Number(process.env.WH_ROUND_MS) || 120 * 1000;
+const WH_COUNTDOWN_MS = Number(process.env.WH_COUNTDOWN_MS) || 3000;
+let WH_WORDS = new Set();
+let WH_PREFIXES = new Set();
+try {
+  for (const w of fs.readFileSync(path.join(__dirname, 'data', 'wordhunt-words.txt'), 'utf8').split('\n')) {
+    if (!w) continue;
+    WH_WORDS.add(w);
+    for (let i = 1; i < w.length; i++) WH_PREFIXES.add(w.slice(0, i));
+  }
+} catch (err) { console.log('Word Hunt dictionary missing — the game is off:', err.message); }
+const WH_LETTERS = 'eeeeeeeeeeaaaaaaaaiiiiiiiooooooonnnnnnrrrrrrttttttllllssssssuuuuddddgggbbccmmppffhhvvwwyykjxz';
+function whScore(word) { return word.length <= 4 ? 1 : word.length === 5 ? 2 : word.length === 6 ? 3 : word.length === 7 ? 5 : 11; }
+function whNeighbours(i) { const r = Math.floor(i / 4), c = i % 4; const out = []; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { if (!dr && !dc) continue; const y = r + dr, x = c + dc; if (y >= 0 && y < 4 && x >= 0 && x < 4) out.push(y * 4 + x); } return out; }
+function whSolve(grid) {
+  const found = new Set();
+  const walk = (i, used, str) => {
+    const s2 = str + grid[i];
+    if (!WH_PREFIXES.has(s2) && !WH_WORDS.has(s2)) return;
+    if (s2.length >= 3 && WH_WORDS.has(s2)) found.add(s2);
+    used.add(i);
+    for (const n of whNeighbours(i)) if (!used.has(n)) walk(n, used, s2);
+    used.delete(i);
+  };
+  for (let i = 0; i < 16; i++) walk(i, new Set(), '');
+  return found;
+}
+function whNewGrid() {
+  let best = null;
+  for (let tries = 0; tries < 40; tries++) {
+    const grid = Array.from({ length: 16 }, () => WH_LETTERS[crypto.randomInt(WH_LETTERS.length)]);
+    const words = whSolve(grid);
+    if (!best || words.size > best.words.size) best = { grid, words };
+    if (words.size >= 40) break;
+  }
+  return best;
+}
+function whPathOk(grid, word, path) {
+  if (!Array.isArray(path) || path.length !== word.length) return false;
+  const seen = new Set();
+  for (let k = 0; k < path.length; k++) {
+    const i = path[k];
+    if (!Number.isInteger(i) || i < 0 || i > 15 || seen.has(i) || grid[i] !== word[k]) return false;
+    if (k && !whNeighbours(path[k - 1]).includes(i)) return false;
+    seen.add(i);
+  }
+  return true;
+}
+function broadcastWh(code, data) {
+  const room = rooms.get(code);
+  if (!room || !room.wh) return;
+  const payload = JSON.stringify(data);
+  for (const client of room.wh.players.keys()) if (client.readyState === client.OPEN) client.send(payload);
+}
+function whPlayers(g) { return [...g.players.values()].map((p) => ({ id: p.id, name: p.name, count: p.words.size, inRound: p.inRound })); }
+function whEnd(code) {
+  const room = rooms.get(code);
+  const g = room && room.wh;
+  if (!g || g.phase !== 'playing') return;
+  clearTimeout(g.endTimer);
+  g.phase = 'over';
+  const inRound = [...g.players.entries()].filter(([, p]) => p.inRound);
+  const counts = new Map();
+  for (const [, p] of inRound) for (const w of p.words) counts.set(w, (counts.get(w) || 0) + 1);
+  const results = inRound.map(([ws, p]) => {
+    let score = 0; const words = [];
+    for (const w of p.words) { const unique = counts.get(w) === 1 && inRound.length > 1; const pts = whScore(w) + (unique ? 1 : 0); score += pts; words.push({ w, pts, unique }); }
+    words.sort((a, b) => b.w.length - a.w.length || a.w.localeCompare(b.w));
+    if (score > 0) db.bumpLeaderboard(code, 'wordhunt', p.name, score, ws.scoreAccountId);
+    return { id: p.id, name: p.name, score, words };
+  }).sort((a, b) => b.score - a.score);
+  const missed = [...g.allWords].filter((w) => !counts.has(w)).sort((a, b) => b.length - a.length).slice(0, 12);
+  broadcastWh(code, { type: 'wh-over', results, missed, total: g.allWords.size });
+}
+function leaveWh(ws) {
+  const code = ws.whRoom;
+  if (!code) return;
+  const room = rooms.get(code);
+  const g = room && room.wh;
+  if (g) {
+    const me = g.players.get(ws);
+    g.players.delete(ws);
+    if (me) clearRoomActivity(code, me.name);
+    if (g.players.size === 0) { clearTimeout(g.endTimer); clearTimeout(g.goTimer); delete room.wh; }
+    else broadcastWh(code, { type: 'wh-players', players: whPlayers(g) });
+  }
+  ws.whRoom = null;
+}
+
 // ---- Type Race: everyone types the same passage; live progress, server-timed WPM. ----
 const TR_PASSAGES = [
   'The quick brown fox jumps over the lazy dog while the sleepy cat watches from a sunny window.',
@@ -10298,6 +10391,72 @@ wss.on('connection', (ws, req) => {
 
     if (msg.type === 'mc-leave') { leaveMc(ws); return; }
 
+    if (msg.type === 'wh-join') {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = String(msg.code || '').toUpperCase().trim();
+      const name = String(msg.name || 'Player').slice(0, 30).trim() || 'Player';
+      if (!code) return;
+      if (db.isBannedFromRoom(code, ws.accountId || null, name)) { send(ws, { type: 'wh-join-error', message: "You've been banned from this room" }); return; }
+      if (ws.whRoom === code) return;
+      if (ws.whRoom) leaveWh(ws);
+      const room = getOrCreateRoom(code);
+      if (!room.wh) room.wh = { players: new Map(), phase: 'lobby', grid: null, allWords: new Set(), endsAt: 0, endTimer: null, goTimer: null };
+      const g = room.wh;
+      if (g.players.size >= MAX_GAME_PLAYERS) { send(ws, { type: 'wh-full' }); return; }
+      const me = { id: crypto.randomUUID(), name, words: new Set(), inRound: false };
+      ws.whRoom = code;
+      g.players.set(ws, me);
+      send(ws, { type: 'wh-init', id: me.id, phase: g.phase, grid: g.phase === 'playing' ? g.grid : null, endsAt: g.endsAt, ready: WH_WORDS.size > 0 });
+      broadcastWh(code, { type: 'wh-players', players: whPlayers(g) });
+      setRoomActivity(code, name, 'wh');
+      return;
+    }
+
+    if (msg.type === 'wh-start' && ws.whRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      const code = ws.whRoom;
+      const g = rooms.get(code) && rooms.get(code).wh;
+      if (!g || g.phase === 'playing' || g.phase === 'countdown' || !WH_WORDS.size) return;
+      const { grid, words } = whNewGrid();
+      g.grid = grid; g.allWords = words; g.phase = 'countdown';
+      for (const p of g.players.values()) { p.words = new Set(); p.inRound = true; }
+      broadcastWh(code, { type: 'wh-countdown', by: g.players.get(ws).name, ms: WH_COUNTDOWN_MS });
+      g.goTimer = setTimeout(() => {
+        if (g.phase !== 'countdown') return;
+        g.phase = 'playing';
+        g.endsAt = Date.now() + WH_ROUND_MS;
+        broadcastWh(code, { type: 'wh-go', grid: g.grid, endsAt: g.endsAt, total: g.allWords.size });
+        g.endTimer = setTimeout(() => whEnd(code), WH_ROUND_MS + 300);
+      }, WH_COUNTDOWN_MS);
+      return;
+    }
+
+    if (msg.type === 'wh-word' && ws.whRoom) {
+      const code = ws.whRoom;
+      const g = rooms.get(code) && rooms.get(code).wh;
+      const me = g && g.players.get(ws);
+      if (!g || !me || g.phase !== 'playing') return;
+      if (!me.inRound) { me.inRound = true; } // joined mid-round: still welcome
+      const word = String(msg.word || '').toLowerCase().replace(/[^a-z]/g, '').slice(0, 16);
+      let result;
+      if (word.length < 3) result = 'short';
+      else if (!whPathOk(g.grid, word, msg.path)) result = 'path';
+      else if (me.words.has(word)) result = 'again';
+      else if (!WH_WORDS.has(word)) result = 'unknown';
+      else { me.words.add(word); result = 'ok'; }
+      send(ws, { type: 'wh-word-result', word, result, pts: result === 'ok' ? whScore(word) : 0 });
+      if (result === 'ok') broadcastWh(code, { type: 'wh-players', players: whPlayers(g) });
+      return;
+    }
+
+    if (msg.type === 'wh-leaderboard' && ws.whRoom) {
+      if (isWsMsgRateLimited(ws)) return;
+      send(ws, { type: 'wh-leaderboard-result', scores: db.getLeaderboard(ws.whRoom, 'wordhunt', 10) });
+      return;
+    }
+
+    if (msg.type === 'wh-leave') { leaveWh(ws); return; }
+
     if (msg.type === 'tr-join') {
       if (isWsMsgRateLimited(ws)) return;
       const code = String(msg.code || '').toUpperCase().trim();
@@ -13183,6 +13342,7 @@ wss.on('connection', (ws, req) => {
     if (ws.bsRoom) leaveBs(ws);
     if (ws.ckRoom) leaveCk(ws);
     if (ws.mcRoom) leaveMc(ws);
+    if (ws.whRoom) leaveWh(ws);
     if (ws.arcadeRoom && ws.arcadeName) clearRoomActivity(ws.arcadeRoom, ws.arcadeName);
     // Only end the stream if this closing socket is the one actually on file — see the identity
     // guard added to scorpture-go-live/scorpture-end-live above; without it, a stale tab that had
@@ -13288,7 +13448,7 @@ const INVITE_GAMES = {
   fighterplane: ['fighterplane.html', '🛩️ Fighter Plane'], geometrywave: ['geometrywave.html', '🔺 Geometry Wave'],
   stickfighter: ['stickfighter.html', '🥊 Stick Fighter'], whiteboard: ['whiteboard.html', '🖌️ Whiteboard'], hello: ['hello.html', '👋 Hello'],
   minesweeper: ['minesweeper.html', '💣 Minesweeper'], memory: ['memory.html', '🧠 Memory Match'],
-  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'], snakes: ['snakes.html', '🐍 Snakes & Ladders'], reversi: ['reversi.html', '⚫ Reversi'], battleship: ['battleship.html', '🚢 Battleship'], stack: ['stack.html', '🏙️ Skyline Stack'], checkers: ['checkers.html', '🔴 Checkers'], blockdrop: ['blockdrop.html', '🧱 Block Drop'], mancala: ['mancala.html', '🥣 Mancala'], bricks: ['bricks.html', '🧱 Brick Blaster'],
+  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'], snakes: ['snakes.html', '🐍 Snakes & Ladders'], reversi: ['reversi.html', '⚫ Reversi'], battleship: ['battleship.html', '🚢 Battleship'], stack: ['stack.html', '🏙️ Skyline Stack'], checkers: ['checkers.html', '🔴 Checkers'], blockdrop: ['blockdrop.html', '🧱 Block Drop'], mancala: ['mancala.html', '🥣 Mancala'], bricks: ['bricks.html', '💥 Brick Blaster'], wordhunt: ['wordhunt.html', '🔠 Word Hunt'],
 };
 const ROOM_ACCENTS = ['sunset', 'grape', 'candy', 'fire', 'ocean', 'gold', 'forest', 'mono'];
 const SCHEDULE_MAX_AHEAD_MS = 30 * 24 * 60 * 60 * 1000;
@@ -13449,6 +13609,7 @@ function isRoomFullyEmpty(room) {
   if (room.bs && room.bs.clients && room.bs.clients.size > 0) return false;
   if (room.ck && room.ck.clients && room.ck.clients.size > 0) return false;
   if (room.mc && room.mc.clients && room.mc.clients.size > 0) return false;
+  if (room.wh && room.wh.players && room.wh.players.size > 0) return false;
   return true;
 }
 setInterval(() => {
