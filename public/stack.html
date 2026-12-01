@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Skyline Stack</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="stack.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#101828">
+</head>
+<body>
+  <a id="back-link" href="index.html">&larr; Back to chat</a>
+  <canvas id="scene" aria-label="Skyline Stack game"></canvas>
+  <div id="hud"><div id="score">0</div><div id="combo"></div></div>
+  <div id="overlay" class="overlay">
+    <h1>🏙️ Skyline Stack</h1>
+    <p id="overlay-text">Tap (or press Space) to drop each block on the tower.<br>Anything hanging over the edge gets sliced off — be precise!</p>
+    <button id="play-btn" class="primary" type="button">Play</button>
+    <div class="panel">
+      <h2>🏆 Tallest towers in this room</h2>
+      <ol id="leaderboard" class="list"><li class="muted">Loading…</li></ol>
+    </div>
+    <button id="invite-btn" class="secondary" type="button">📣 Challenge the chat room</button>
+  </div>
+  <script src="vendor/three/three.min.js"></script>
+  <script src="error-report.js"></script>
+  <script src="stack.js"></script>
+  <script src="update-prompt.js"></script>
+</body>
+</html>

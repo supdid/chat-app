@@ -4684,6 +4684,7 @@ const ARCADE_LEADERBOARD_KEY = {
   'memory-easy': 'memory-easy', 'memory-medium': 'memory-medium', 'memory-hard': 'memory-hard',
   echo: 'echo',
   'sudoku-easy': 'sudoku-easy', 'sudoku-medium': 'sudoku-medium', 'sudoku-hard': 'sudoku-hard',
+  stack: 'stack',
 };
 const ARCADE_ACTIVITY_CODE = {
   snake: 'sk', '2048': 'tf', fighterplane: 'fp', stickfighter: 'sf',
@@ -4694,6 +4695,7 @@ const ARCADE_ACTIVITY_CODE = {
   'memory-easy': 'mm', 'memory-medium': 'mm', 'memory-hard': 'mm',
   echo: 'ec',
   'sudoku-easy': 'sd', 'sudoku-medium': 'sd', 'sudoku-hard': 'sd',
+  stack: 'st',
 };
 // arcade-submit-score is fully client-computed (flagged in review as a known, accepted, low-
 // severity gap — a real fix needs server-side gameplay simulation, out of scope) but had no
@@ -12391,7 +12393,7 @@ const INVITE_GAMES = {
   fighterplane: ['fighterplane.html', '🛩️ Fighter Plane'], geometrywave: ['geometrywave.html', '🔺 Geometry Wave'],
   stickfighter: ['stickfighter.html', '🥊 Stick Fighter'], whiteboard: ['whiteboard.html', '🖌️ Whiteboard'], hello: ['hello.html', '👋 Hello'],
   minesweeper: ['minesweeper.html', '💣 Minesweeper'], memory: ['memory.html', '🧠 Memory Match'],
-  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'], snakes: ['snakes.html', '🐍 Snakes & Ladders'], reversi: ['reversi.html', '⚫ Reversi'], battleship: ['battleship.html', '🚢 Battleship'],
+  echo: ['echo.html', '🔁 Echo'], sudoku: ['sudoku.html', '🧩 Sudoku'], dots: ['dots.html', '🔲 Dots & Boxes'], bingo: ['bingo.html', '🅱️ Bingo'], snakes: ['snakes.html', '🐍 Snakes & Ladders'], reversi: ['reversi.html', '⚫ Reversi'], battleship: ['battleship.html', '🚢 Battleship'], stack: ['stack.html', '🏙️ Skyline Stack'],
 };
 const ROOM_ACCENTS = ['sunset', 'grape', 'candy', 'fire', 'ocean', 'gold', 'forest', 'mono'];
 const SCHEDULE_MAX_AHEAD_MS = 30 * 24 * 60 * 60 * 1000;
