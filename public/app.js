@@ -9319,6 +9319,22 @@ function applyMyBackground(name) {
   });
 })();
 
+// --- 🎄🎆 Holiday greetings: once a year, on Christmas Day and at New Year (local time) ---
+function holidayGreeting() {
+  const now = new Date();
+  const y = now.getFullYear();
+  let key = null; let effect = null; let msg = null;
+  if (now.getMonth() === 11 && now.getDate() === 25) { key = `xmas-${y}`; effect = 'snow'; msg = '🎄 Merry Christmas from Valk! 🎁'; }
+  if (now.getMonth() === 0 && now.getDate() === 1) { key = `ny-${y}`; effect = 'fireworks'; msg = `🎆 Happy New Year ${y}! 🥳`; }
+  if (!key) return;
+  try { if (localStorage.getItem('valk-greeted') === key) return; localStorage.setItem('valk-greeted', key); } catch (err) { return; }
+  if (typeof playScreenEffect === 'function') playScreenEffect(effect);
+  if (typeof showAppToast === 'function') showAppToast(msg);
+}
+setTimeout(holidayGreeting, 2500);
+setInterval(holidayGreeting, 30000); // catches midnight for anyone online
+window.__holidayGreeting = holidayGreeting;
+
 // --- ❄️ Let it snow: a light, click-through snowfall layer (off with Less motion) ---
 let snowLayer = null;
 function setSnow(on) {
