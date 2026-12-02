@@ -698,6 +698,11 @@ ensureColumn('accounts', 'stream_settings', 'TEXT');
 ensureColumn('accounts', 'scorpture_banner_url', 'TEXT');
 ensureColumn('accounts', 'scorpture_avatar_url', 'TEXT');
 ensureColumn('accounts', 'scorpture_description', 'TEXT');
+// 💸 Fake Robux: a just-for-fun pretend balance (NOT real Roblox Robux, can't be bought or cashed out).
+ensureColumn('accounts', 'robux', 'INTEGER DEFAULT 0');
+ensureColumn('accounts', 'robux_daily_at', 'INTEGER DEFAULT 0');
+ensureColumn('accounts', 'robux_chat_day', 'TEXT');
+ensureColumn('accounts', 'robux_chat_n', 'INTEGER DEFAULT 0');
 ensureColumn('accounts', 'scorpture_bonus_subscribers', 'INTEGER DEFAULT 0');
 ensureColumn('accounts', 'scorpture_overlay_json', 'TEXT');
 // Premium plan (see TIERS in server.js). No real billing yet — only the admin panel sets these.
@@ -3436,7 +3441,57 @@ function getAccountByStreamKey(key) {
   return db.prepare('SELECT * FROM accounts WHERE scorpture_stream_key = ?').get(key) || null;
 }
 
+
+// --- 💸 Fake Robux (pretend money, account-only) ---
+const ROBUX_DAILY_MS = 22 * 3600 * 1000; // a bit under a day so the same time each day works
+const ROBUX_CHAT_DAILY_CAP = 50;
+function getRobux(accountId) {
+  const r = accountId ? db.prepare('SELECT robux, robux_daily_at FROM accounts WHERE id = ?').get(accountId) : null;
+  return r ? { balance: r.robux || 0, dailyAt: r.robux_daily_at || 0 } : null;
+}
+const claimDailyRobux = db.transaction((accountId, amount, now) => {
+  const r = getRobux(accountId);
+  if (!r) return { ok: false };
+  if (now - r.dailyAt < ROBUX_DAILY_MS) return { ok: false, nextAt: r.dailyAt + ROBUX_DAILY_MS, balance: r.balance };
+  db.prepare('UPDATE accounts SET robux = COALESCE(robux, 0) + ?, robux_daily_at = ? WHERE id = ?').run(amount, now, accountId);
+  return { ok: true, balance: r.balance + amount };
+});
+// +1 per chat message, at most ROBUX_CHAT_DAILY_CAP per UTC day.
+function earnChatRobux(accountId, now = Date.now()) {
+  if (!accountId) return false;
+  const day = new Date(now).toISOString().slice(0, 10);
+  const info = db.prepare(`UPDATE accounts SET robux = COALESCE(robux, 0) + 1,
+      robux_chat_n = CASE WHEN robux_chat_day = ? THEN COALESCE(robux_chat_n, 0) + 1 ELSE 1 END,
+      robux_chat_day = ?
+    WHERE id = ? AND NOT (robux_chat_day IS ? AND COALESCE(robux_chat_n, 0) >= ?)`).run(day, day, accountId, day, ROBUX_CHAT_DAILY_CAP);
+  return info.changes > 0;
+}
+const transferRobux = db.transaction((fromId, toId, amount) => {
+  const from = getRobux(fromId);
+  if (!from || !getRobux(toId)) return { ok: false, reason: 'missing' };
+  if (from.balance < amount) return { ok: false, reason: 'poor', balance: from.balance };
+  db.prepare('UPDATE accounts SET robux = robux - ? WHERE id = ?').run(amount, fromId);
+  db.prepare('UPDATE accounts SET robux = COALESCE(robux, 0) + ? WHERE id = ?').run(amount, toId);
+  return { ok: true, balance: from.balance - amount };
+});
+// Admin grant (negative takes away, never below 0).
+function addRobux(accountId, amount) {
+  db.prepare('UPDATE accounts SET robux = MAX(0, COALESCE(robux, 0) + ?) WHERE id = ?').run(amount, accountId);
+  const r = getRobux(accountId);
+  return r ? r.balance : null;
+}
+function getRobuxLeaderboard(limit = 10) {
+  return db.prepare('SELECT username, robux FROM accounts WHERE robux > 0 ORDER BY robux DESC, username LIMIT ?').all(limit);
+}
+
 module.exports = {
+  getRobux,
+  claimDailyRobux,
+  earnChatRobux,
+  transferRobux,
+  addRobux,
+  getRobuxLeaderboard,
+  ROBUX_CHAT_DAILY_CAP,
   setRoomSnow,
   addCapsule,
   takeDueCapsules,

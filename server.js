@@ -8197,7 +8197,76 @@ function santaCommand(text, code, ws) {
   return { privateReply: `🤫🎁 You’re giving a gift to **${to ? to.name : '(someone who left)'}**.${to && to.wish ? ` Their wish: “${to.wish}”.` : ''} Shh!${me.wish ? '' : ' (Add your own wish with /santa wish …)'}` };
 }
 
+// 💸 Fake Robux — pretend money just for fun (NOT real Roblox Robux: can't be bought, sold or
+// traded for anything real). Account-only so it can't be farmed by renaming as a guest.
+const ROBUX_NOTE = '(Fake Robux — just for fun on Valk, not real Roblox Robux.)';
+function fmtRobux(n) { return `R$ ${Number(n || 0).toLocaleString('en-US')}`; }
+function robuxTarget(name, code) {
+  const clean = String(name || '').replace(/^@/, '').trim();
+  if (!clean) return null;
+  const acct = db.getAccountByUsername(clean);
+  if (acct) return { id: acct.id, name: acct.username };
+  const id = code ? db.getAccountIdForNameInRoom(code, clean) : null;
+  return id ? { id, name: clean } : null;
+}
+function robuxCommand(text, code, ws) {
+  const m = text.match(/^\/(?:robux|rbx)(?:\s+([\s\S]*))?$/i);
+  if (!m) return null;
+  const args = (m[1] || '').trim();
+  const sub = (args.split(/\s+/)[0] || '').toLowerCase();
+  if (sub === 'top' || sub === 'rich' || sub === 'leaderboard') {
+    const top = db.getRobuxLeaderboard(10);
+    if (!top.length) return { privateReply: '💸 Nobody has any fake Robux yet — be the first with /robux daily!' };
+    const medals = ['🥇', '🥈', '🥉'];
+    return { kind: 'roll', text: `💸 Richest on Valk (fake Robux):\n${top.map((r, i) => `${medals[i] || `${i + 1}.`} ${r.username} — ${fmtRobux(r.robux)}`).join('\n')}` };
+  }
+  if (!ws) return null; // scheduled messages: only /robux top makes sense
+  if (!ws.accountId) return { privateReply: `💸 Sign in to an account to get fake Robux. ${ROBUX_NOTE}` };
+  const me = ws.accountId;
+  if (sub === 'daily' || sub === 'claim') {
+    const amount = 25 + crypto.randomInt(76); // 25–100
+    const r = db.claimDailyRobux(me, amount, Date.now());
+    if (!r.ok) {
+      const mins = Math.max(1, Math.ceil(((r.nextAt || Date.now()) - Date.now()) / 60000));
+      const wait = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
+      return { privateReply: `💸 You already claimed today. Come back in ${wait}! You have ${fmtRobux(r.balance)}.` };
+    }
+    return { kind: 'roll', text: `💸 claimed their daily ${fmtRobux(amount)} (fake Robux)! Now has ${fmtRobux(r.balance)}.` };
+  }
+  if (sub === 'give' || sub === 'send' || sub === 'pay') {
+    const g = args.match(/^\S+\s+@?(.{1,30}?)\s+(\d{1,9})\s*$/);
+    if (!g) return { privateReply: '💸 Usage: /robux give @name 50' };
+    const amount = parseInt(g[2], 10);
+    if (amount < 1) return { privateReply: '💸 Give at least R$ 1.' };
+    const to = robuxTarget(g[1], code);
+    if (!to) return { privateReply: `💸 Couldn’t find an account called “${g[1]}”. They need to be signed in.` };
+    if (to.id === me) return { privateReply: '💸 You can’t give Robux to yourself 😄' };
+    const r = db.transferRobux(me, to.id, amount);
+    if (!r.ok) return { privateReply: r.reason === 'poor' ? `💸 Not enough — you only have ${fmtRobux(r.balance)}.` : '💸 That didn’t work, try again.' };
+    return { kind: 'roll', text: `💸 gave ${fmtRobux(amount)} (fake Robux) to ${to.name}!` };
+  }
+  if (sub === 'grant' || sub === 'gift' || sub === 'take') {
+    const flair = db.accountFlair(me);
+    if (!flair || !flair.admin) return { privateReply: '💸 Only the Valk admin can do that.' };
+    const g = args.match(/^\S+\s+@?(.{1,30}?)\s+(\d{1,9})\s*$/);
+    if (!g) return { privateReply: `💸 Usage: /robux ${sub} @name 500` };
+    const to = robuxTarget(g[1], code);
+    if (!to) return { privateReply: `💸 Couldn’t find an account called “${g[1]}”.` };
+    const amount = parseInt(g[2], 10) * (sub === 'take' ? -1 : 1);
+    const bal = db.addRobux(to.id, amount);
+    // Admin gifts are free (made out of thin air) and announced so everyone sees them.
+    if (sub !== 'take') return { kind: 'roll', text: `🎁💸 gifted ${fmtRobux(amount)} (free fake Robux) to ${to.name}! They now have ${fmtRobux(bal)}.` };
+    return { privateReply: `💸 ${sub === 'take' ? 'Took' : 'Gave'} ${fmtRobux(Math.abs(amount))} ${sub === 'take' ? 'from' : 'to'} ${to.name}. They now have ${fmtRobux(bal)}.` };
+  }
+  if (sub && sub !== 'balance' && sub !== 'bal') return { privateReply: `💸 Fake Robux: /robux (your balance) · /robux daily · /robux give @name 50 · /robux top${(db.accountFlair(me) || {}).admin ? ' · admin: /robux gift @name 500 (free) · /robux take @name 100' : ''}` };
+  const r = db.getRobux(me) || { balance: 0, dailyAt: 0 };
+  const ready = Date.now() - r.dailyAt >= 22 * 3600 * 1000;
+  return { privateReply: `💸 You have ${fmtRobux(r.balance)}.\n${ready ? '🎁 Your daily Robux is ready — type /robux daily!' : '✅ Daily claimed.'} You also earn R$ 1 per message (up to ${db.ROBUX_CHAT_DAILY_CAP} a day).\nGive some away: /robux give @name 50 · Richest: /robux top\n${ROBUX_NOTE}` };
+}
+
 function resolveServerCommand(text, room = null, code = null, ws = null) {
+  const rc = robuxCommand(text, code, ws);
+  if (rc) return rc;
   const sc = santaCommand(text, code, ws);
   if (sc) return sc;
   const pc = roomPetCommand(text, room, code, ws);
@@ -12544,7 +12613,7 @@ wss.on('connection', (ws, req) => {
               else if (f && f.status === 'pending') friendStatus = f.requester_id === ws.accountId ? 'pending-out' : 'pending-in';
             }
           }
-          account = { username: a.username, joinedAt: a.created_at, flair: db.accountFlair(a.id), badges: db.getAccountBadges(a.id), friendStatus, bio: friendStatus === 'blocked' ? null : a.bio || null, streak: db.getChatStreak(a.id), birthday: friendStatus === 'blocked' ? null : a.birthday || null, birthdayToday: !!a.birthday && a.birthday === todayMMDD() };
+          account = { username: a.username, joinedAt: a.created_at, flair: db.accountFlair(a.id), badges: db.getAccountBadges(a.id), friendStatus, bio: friendStatus === 'blocked' ? null : a.bio || null, streak: db.getChatStreak(a.id), robux: (db.getRobux(a.id) || {}).balance || 0, birthday: friendStatus === 'blocked' ? null : a.birthday || null, birthdayToday: !!a.birthday && a.birthday === todayMMDD() };
         }
       }
       send(ws, {
@@ -13869,6 +13938,7 @@ wss.on('connection', (ws, req) => {
       pushMentionNotifications(ws.room, entry, ws.accountId || null);
       if (!kind && !mediaType) checkChatQuizAnswer(ws.room, room, ws, entry.text);
       if (!kind) petChatXp(ws.room, room, ws);
+      if (!kind && ws.accountId) db.earnChatRobux(ws.accountId);
       return;
     }
 

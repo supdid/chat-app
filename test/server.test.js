@@ -10476,4 +10476,48 @@ describe('Key Academy', () => {
     const res = await fetch(`${BASE_URL}/keyacademy.html`);
     assert.equal(res.status, 200);
   });
+
+  test('fake Robux: daily once, chat earns, give, top, guests and admin-only grant', async () => {
+    const mk = (u) => fetch(`${BASE_URL}/auth/signup`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: u, password: 'pass1234', email: `${u.toLowerCase()}@test.com` }),
+    }).then((r) => r.json());
+    const a = await mk('RbxA');
+    const b = await mk('RbxB');
+    const { ws: guest, code } = await joinRoom('RbxGuest');
+    const wa = await joinAsAccount('RbxA', a.token, code);
+    const wb = await joinAsAccount('RbxB', b.token, code);
+    send(guest, { type: 'message', text: '/robux' });
+    assert.match((await waitFor(guest, (m) => m.type === 'system' && m.private)).text, /Sign in/);
+    send(wa, { type: 'message', text: '/robux daily' });
+    const claim = await waitFor(guest, (m) => m.type === 'message' && /claimed their daily/.test(m.text));
+    const got = parseInt(claim.text.match(/R\$ (\d+)/)[1], 10);
+    assert.ok(got >= 25 && got <= 100);
+    send(wa, { type: 'message', text: '/robux daily' });
+    assert.match((await waitFor(wa, (m) => m.type === 'system' && m.private && /already claimed/.test(m.text))).text, /Come back/);
+    send(wa, { type: 'message', text: 'hello' });
+    await waitFor(guest, (m) => m.type === 'message' && m.text === 'hello');
+    send(wa, { type: 'message', text: '/robux give @RbxB 999999' });
+    assert.match((await waitFor(wa, (m) => m.type === 'system' && /Not enough/.test(m.text))).text, new RegExp(`R\\$ ${got + 1}`));
+    send(wa, { type: 'message', text: '/robux give @RbxB 10' });
+    await waitFor(guest, (m) => m.type === 'message' && /gave R\$ 10/.test(m.text));
+    send(wb, { type: 'message', text: '/robux grant @RbxB 500' });
+    assert.match((await waitFor(wb, (m) => m.type === 'system' && /admin/.test(m.text))).text, /Only the Valk admin/);
+    // The site admin (supdid67) can gift free Robux, announced in the room
+    const adm = await mk('supdid67');
+    const wadm = await joinAsAccount('supdid67', adm.token, code);
+    send(wadm, { type: 'message', text: '/robux gift @RbxB 500' });
+    await waitFor(guest, (m) => m.type === 'message' && /gifted R\$ 500 \(free fake Robux\) to RbxB! They now have R\$ 510/.test(m.text));
+    send(wadm, { type: 'message', text: '/robux take @RbxB 500' });
+    await waitFor(wadm, (m) => m.type === 'system' && /Took R\$ 500/.test(m.text));
+    wadm.close();
+    send(guest, { type: 'message', text: '/robux top' });
+    const top = await waitFor(guest, (m) => m.type === 'message' && /Richest/.test(m.text));
+    assert.match(top.text, new RegExp(`RbxA — R\\$ ${got + 1 - 10}`));
+    assert.match(top.text, /RbxB — R\$ 10/);
+    await sleep(350);
+    send(guest, { type: 'get-profile-card', name: 'RbxB' });
+    assert.equal((await waitFor(guest, (m) => m.type === 'profile-card')).account.robux, 10);
+    guest.close(); wa.close(); wb.close();
+  });
 });

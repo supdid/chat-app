@@ -7286,6 +7286,9 @@ const FUN_SECTIONS = [
     ['🤔', 'Would you rather', '/wyr', true],
     ['📊', 'Room Wrapped', '/wrapped', true],
     ['🎁', 'My year (Wrapped)', '/mywrapped', true],
+    ['💸', 'My fake Robux', '/robux', true],
+    ['💰', 'Daily fake Robux', '/robux daily', true],
+    ['🏦', 'Richest (Robux)', '/robux top', true],
     ['🎲', 'Roll a die', '/roll', true],
     ['🪙', 'Flip a coin', '/flip', true],
   ]],
@@ -8568,6 +8571,13 @@ function renderProfileCard(data) {
     streak.textContent = `🔥 ${acct.streak}-day chat streak`;
     streak.title = 'Days in a row this person has chatted on Valk';
     profileCardBody.appendChild(streak);
+  }
+  if (acct && acct.robux > 0) {
+    const rbx = document.createElement('div');
+    rbx.className = 'profile-streak';
+    rbx.textContent = `💸 R$ ${Number(acct.robux).toLocaleString('en-US')} (fake Robux)`;
+    rbx.title = 'Pretend Robux, just for fun on Valk — not real Roblox Robux';
+    profileCardBody.appendChild(rbx);
   }
 
   if (acct && (acct.birthday || acct.friendStatus === 'self')) profileCardBody.appendChild(makeBirthdayRow(acct));
@@ -10457,6 +10467,7 @@ const WHATS_NEW = [
   ['📞', 'Voice calls in the chat', 'Type /call to start a voice call — a card shows up in the chat so anyone can tap Join.'],
   ['🎄', 'The holiday update', 'Open a door a day in the 🎄 Advent calendar (/advent), make a 💌 holiday card (/card), start a 🎅 Secret Santa (/santa join — the host types /santa draw), send a present only your friend can unwrap (/gift @friend), seal a 🔒 time capsule that opens on New Year’s Day (/capsule …), throw a /snowball and try the /xmasquiz.'],
   ['☃️', 'Snowball Duel', 'A new 2-player holiday game: secretly pick where to throw and where to stand — first to 3 hits wins. Play a friend or Valk Bot (it learns your favourite lanes!).'],
+  ['💸', 'Fake Robux', 'Pretend Robux, just for fun (not real Roblox Robux): sign in, claim /robux daily, earn R$ 1 per message, /robux give @friend 50, and see who’s richest with /robux top.'],
   ['🎁', 'Gift Catch', 'A new holiday arcade game: slide the sled to catch presents, grab golden stars and dodge the coal. Games menu → More.'],
   ['❄️', 'Let it snow', 'Santa hats on everyone’s avatars, gentle snowfall and new backgrounds (Winter night, Sunset, Galaxy, Candy…) — ☰ menu → My settings. Only you see them.'],
   ['🐣', 'Room pets', '/adopt an egg for your room — it hatches and grows as everyone chats. Keep it happy with /feed and /pat.'],
@@ -11438,6 +11449,11 @@ const SLASH_COMMANDS = [
   ['/capitals', '', 'Name the capital city'],
   ['/whosaid', '', 'Guess who said an old message from this room'],
   ['/wheel', 'pizza, tacos, sushi', 'Spin a wheel to pick one'],
+  ['/robux', '', 'Your fake Robux balance (just for fun, not real)'],
+  ['/robux', 'daily', 'Claim your free daily fake Robux'],
+  ['/robux', 'give @friend 50', 'Give a friend some fake Robux'],
+  ['/robux', 'top', 'Who has the most fake Robux'],
+  ['/robux', 'gift @friend 500', 'Gift free fake Robux (admin)'],
   ['/christmas', '', 'How long until Christmas'],
   ['/santa', 'join', 'Join this room’s Secret Santa'],
   ['/santa', 'wish a puppy plushie', 'Tell your Secret Santa what you’d like'],
