@@ -205,6 +205,7 @@ function messagePreviewText(entry) {
   }
   if (entry.kind === 'me') return `* ${entry.name} ${entry.text}`;
   if (entry.kind === 'checklist') return `☑️ Checklist: ${entry.text}`;
+  if (entry.kind === 'call') return `📞 ${entry.name} started a voice call — tap to join`;
   if (entry.kind === 'watch') return `📺 Watch together: ${entry.text}`;
   if (entry.kind === 'ttal') return '🤥 Two truths and a lie — can you spot the lie?';
   if (entry.kind === 'myquiz') return `❓ Quiz: ${entry.text}`;
@@ -4865,6 +4866,7 @@ function getOrCreateRoom(code) {
   let room = rooms.get(code);
   if (!room) {
     room = { history: db.getRecentMessages(code, HISTORY_LIMIT), clients: new Set() };
+    closeStaleCallCards(room.history);
     rooms.set(code, room);
     db.upsertRoom(code);
   }
@@ -5092,6 +5094,74 @@ function voiceRoom(code, create) {
   return room.voice || null;
 }
 
+// 📞 Call cards: starting a room voice call posts a message in the chat with a Join button.
+// The card's meta is kept live (who's on the call now, everyone who joined) and marked ended
+// with its duration once the last person leaves, so it stays in history as a call record.
+const CALL_CARD_MAX_JOINED = 50;
+function postCallCard(code, ws) {
+  const room = rooms.get(code);
+  if (!room) return;
+  const now = Date.now();
+  const entry = {
+    type: 'message',
+    id: crypto.randomUUID(),
+    name: ws.profile.name,
+    sub: ws.profile.sub,
+    text: '📞 started a voice call',
+    mediaUrl: null,
+    mediaType: null,
+    replyPreview: null,
+    at: now,
+    kind: 'call',
+    meta: { startedAt: now, endedAt: null, people: [ws.profile.name], joined: [ws.profile.name] },
+    flair: flairForWs(ws),
+  };
+  room.voiceMsgId = entry.id;
+  room.history.push(entry);
+  if (room.history.length > HISTORY_LIMIT) room.history.shift();
+  db.insertMessage({ id: entry.id, roomCode: code, name: entry.name, text: entry.text, mediaUrl: null, mediaType: null, replyToId: null, at: entry.at, accountId: ws.accountId || null, kind: entry.kind, meta: entry.meta });
+  db.upsertRoom(code);
+  broadcastRoom(code, entry);
+  pushNewMessage(code, entry);
+}
+
+function updateCallCard(code, ended) {
+  const room = rooms.get(code);
+  if (!room || !room.voiceMsgId) return;
+  const messageId = room.voiceMsgId;
+  const entry = room.history.find((m) => m.id === messageId);
+  let meta = entry && entry.meta;
+  if (!meta) {
+    const row = db.getMessage(messageId);
+    try { meta = row && row.meta ? JSON.parse(row.meta) : null; } catch { meta = null; }
+  }
+  if (!meta) { if (ended) delete room.voiceMsgId; return; }
+  const people = room.voice ? [...new Set([...room.voice.values()].map((p) => p.name))] : [];
+  meta.people = ended ? [] : people;
+  for (const n of people) {
+    if (!meta.joined.includes(n) && meta.joined.length < CALL_CARD_MAX_JOINED) meta.joined.push(n);
+  }
+  if (ended) {
+    meta.endedAt = Date.now();
+    delete room.voiceMsgId;
+  }
+  if (entry) entry.meta = meta;
+  db.setMessageMeta(messageId, meta);
+  broadcastRoom(code, { type: 'call-card-updated', messageId, meta });
+}
+
+// After a server restart no call is live, so any card still saying "live" is stale — close it.
+function closeStaleCallCards(history) {
+  for (const m of history) {
+    if (m.kind === 'call' && m.meta && !m.meta.endedAt) {
+      m.meta.endedAt = m.meta.startedAt || m.at;
+      m.meta.people = [];
+      m.meta.unknownLength = true;
+      db.setMessageMeta(m.id, m.meta);
+    }
+  }
+}
+
 function leaveVoice(ws) {
   const code = ws.room;
   if (!code || !ws.profile) return;
@@ -5123,7 +5193,10 @@ function leaveVoice(ws) {
   if (voice.size === 0) {
     const room = rooms.get(code);
     if (room) delete room.voice;
+    updateCallCard(code, true);
     broadcastRoom(code, { type: 'voice-call-ended' });
+  } else {
+    updateCallCard(code, false);
   }
 }
 
@@ -13447,7 +13520,12 @@ wss.on('connection', (ws, req) => {
       // Let everyone else in the room (not just people already on the call) know a
       // call just started, so they see a one-tap "join" prompt instead of having to
       // open the menu and guess whether anyone's actually on a call right now.
-      if (wasEmpty) broadcastRoom(code, { type: 'voice-call-started', name }, ws);
+      if (wasEmpty) {
+        broadcastRoom(code, { type: 'voice-call-started', name }, ws);
+        postCallCard(code, ws);
+      } else {
+        updateCallCard(code, false);
+      }
       return;
     }
 
@@ -13814,7 +13892,7 @@ wss.on('connection', (ws, req) => {
       // supported poll feature and this generic free-text path has no shape validation, so
       // allowing it here would let a user corrupt their own poll the same way the message
       // handler above now guards against on creation.
-      if (!target || target.room_code !== ws.room || !ownsMessage(target, ws) || target.deleted || target.media_type === 'poll' || target.kind === 'roll' || target.kind === 'countdown' || target.kind === 'checklist' || target.kind === 'icebreaker' || target.kind === 'story' || target.kind === 'watch' || target.kind === 'ttal' || target.kind === 'myquiz' || target.kind === 'wheel' || target.kind === 'gift' || target.kind === 'capsule') return;
+      if (!target || target.room_code !== ws.room || !ownsMessage(target, ws) || target.deleted || target.media_type === 'poll' || target.kind === 'roll' || target.kind === 'countdown' || target.kind === 'checklist' || target.kind === 'icebreaker' || target.kind === 'story' || target.kind === 'watch' || target.kind === 'ttal' || target.kind === 'myquiz' || target.kind === 'wheel' || target.kind === 'gift' || target.kind === 'capsule' || target.kind === 'call') return;
       db.updateMessageText(messageId, text);
       const entry = room && room.history.find((m) => m.id === messageId);
       if (entry) { entry.text = text; entry.edited = true; }

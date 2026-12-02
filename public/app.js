@@ -1129,6 +1129,12 @@ function handleServerMessage(data) {
       break;
     }
 
+    case 'call-card-updated': {
+      const holder = document.querySelector(`#msg-${CSS.escape(data.messageId)} .call-card`);
+      if (holder) renderCallCard(holder.parentNode, data.messageId, holder.dataset.starter, data.meta);
+      break;
+    }
+
     case 'checklist-updated': {
       const holder = document.querySelector(`#msg-${CSS.escape(data.messageId)} .checklist`);
       if (holder) renderChecklist(holder.parentNode, data.messageId, holder.dataset.title, data.meta);
@@ -2175,7 +2181,7 @@ function avatarColor(name) {
 
 const roomProfiles = new Map(); // name -> { avatarUrl, status }
 
-function makeAvatar(name, size) {
+function makeAvatar(name, size, flair) {
   const el = document.createElement('div');
   el.className = 'avatar' + (size === 'small' ? ' small' : '');
   const profile = roomProfiles.get(name);
@@ -2187,6 +2193,15 @@ function makeAvatar(name, size) {
   } else {
     el.textContent = initials(name);
     el.style.background = avatarColor(name);
+  }
+  // The site owner's ADMIN tag (set by the server per account — see accountFlair in db.js).
+  if (flair && flair.admin) {
+    el.classList.add('admin-avatar');
+    const tag = document.createElement('span');
+    tag.className = 'admin-tag';
+    tag.textContent = 'ADMIN';
+    tag.title = 'Valk admin';
+    el.appendChild(tag);
   }
   return el;
 }
@@ -2545,6 +2560,11 @@ function renderMessage(data, opts = {}) {
       bubble.classList.add('story-bubble');
       renderStory(text, data.id, data.meta);
     }
+    if (data.kind === 'call' && data.meta) {
+      text.textContent = '';
+      bubble.classList.add('call-bubble');
+      renderCallCard(text, data.id, data.name, data.meta);
+    }
     if (data.kind === 'checklist' && data.meta && Array.isArray(data.meta.items)) {
       text.textContent = '';
       bubble.classList.add('checklist-bubble');
@@ -2573,7 +2593,7 @@ function renderMessage(data, opts = {}) {
   }
 
   if (data.replyCount > 0) setThreadCount(bubble, data.id, data.replyCount);
-  el.appendChild(makeAvatar(data.name));
+  el.appendChild(makeAvatar(data.name, undefined, data.flair));
   el.appendChild(bubble);
   messagesEl.appendChild(el);
   groupWithPrevious(el);
@@ -3436,7 +3456,7 @@ function renderOnlineList(users) {
       status.textContent = u.status;
       nameWrap.appendChild(status);
     }
-    li.appendChild(makeAvatar(u.name, 'small'));
+    li.appendChild(makeAvatar(u.name, 'small', u.flair));
     li.appendChild(nameWrap);
     const game = roomActivity.get(u.name);
     if (game) {
@@ -5764,6 +5784,7 @@ async function startVoiceCall() {
 
   ws.send(JSON.stringify({ type: 'voice-join' }));
   closeMenu();
+  refreshCallCards();
 }
 
 // Shows the mute toggle only once there's an actual mic track to mute, and always
@@ -6325,6 +6346,7 @@ if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
 function hangUpVoiceCall() {
   if (!voiceActive) return;
   voiceActive = false;
+  setTimeout(refreshCallCards, 0);
   voiceCallGeneration++;
   clearTimeout(callAutoHangupTimer);
   callAutoHangupTimer = null;
@@ -6939,6 +6961,13 @@ messageForm.addEventListener('submit', (e) => {
     saveDraftNow();
     return;
   }
+  if (/^\/(call|voice|vc)\s*$/i.test(raw)) {
+    messageInput.value = '';
+    saveDraftNow();
+    if (voiceActive) showAppToast('📞 You’re already in the call');
+    else startVoiceCall();
+    return;
+  }
   if (/^\/wyr\s*$/i.test(raw)) {
     const [a, b] = WYR_QUESTIONS[Math.floor(Math.random() * WYR_QUESTIONS.length)];
     ws.send(JSON.stringify({ type: 'message', text: JSON.stringify({ question: 'Would you rather…', options: [a, b] }), mediaUrl: 'poll', mediaType: 'poll' }));
@@ -7221,6 +7250,7 @@ const FUN_SECTIONS = [
     ['💌', 'Time capsule', '/capsule Next year I want to ', false],
   ]],
   ['✏️ Make something', null, [
+    ['📞', 'Voice call anyone can join', '/call', true],
     ['📊', 'Poll', '/poll Question? option 1, option 2', false],
     ['☑️', 'Checklist', '/todo List name: item 1, item 2', false],
     ['📖', 'Story', '/story Once upon a time, ', false],
@@ -8500,7 +8530,7 @@ function renderProfileCard(data) {
   if (data.name !== profileCardRequestedName) return;
   profileCardBody.innerHTML = '';
   if (data.avatarUrl) roomProfiles.set(data.name, { ...(roomProfiles.get(data.name) || {}), avatarUrl: data.avatarUrl });
-  profileCardBody.appendChild(makeAvatar(data.name));
+  profileCardBody.appendChild(makeAvatar(data.name, undefined, data.account && data.account.flair));
   const nameEl = document.createElement('div');
   nameEl.className = 'profile-card-name';
   nameEl.appendChild(makeFlairName(data.name, data.account && data.account.flair));
@@ -9322,6 +9352,7 @@ function notificationPreview(data) {
   if (data.kind === 'myquiz') return `❓ Quiz: ${data.text}`;
   if (data.kind === 'wheel') return String(data.text).replace(/\*\*/g, '');
   if (data.kind === 'gift') return data.text;
+  if (data.kind === 'call') return `📞 ${data.name} started a voice call — tap to join`;
   if (data.kind === 'capsule') return data.meta && !data.meta.sealed ? `📬 ${data.meta.words}` : data.text;
   return data.text || (data.mediaType ? `sent a${data.mediaType === 'image' ? 'n' : ''} ${data.mediaType}` : '');
 }
@@ -11214,6 +11245,90 @@ function renderStory(container, messageId, meta) {
 }
 
 // --- ☑️ Shared checklists (/todo) ---
+// 📞 A voice call posted in the chat — shows who's on it and a Join button while it's live,
+// then becomes a "call ended · 12m" record once the last person leaves.
+function formatCallLength(ms) {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  if (h) return `${h}h ${m}m`;
+  if (m) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+function renderCallCard(container, messageId, starter, meta) {
+  container.textContent = '';
+  const box = document.createElement('div');
+  box.className = 'call-card';
+  box.dataset.starter = starter || '';
+  box.dataset.meta = JSON.stringify(meta || {});
+  // A card can only be live for as long as a call can last — anything older missed its "ended"
+  // update (e.g. the server restarted mid-call) and is treated as over.
+  const live = !meta.endedAt && Date.now() - (meta.startedAt || 0) < CALL_MAX_DURATION_MS;
+  box.classList.toggle('live', live);
+  const head = document.createElement('div');
+  head.className = 'call-card-head';
+  const icon = document.createElement('span');
+  icon.className = 'call-card-icon';
+  icon.textContent = live ? '📞' : '📴';
+  const title = document.createElement('div');
+  title.className = 'call-card-title';
+  const t1 = document.createElement('strong');
+  t1.textContent = live ? 'Voice call' : 'Voice call ended';
+  const t2 = document.createElement('span');
+  t2.className = 'call-card-sub';
+  const people = Array.isArray(meta.people) ? meta.people : [];
+  const joined = Array.isArray(meta.joined) ? meta.joined : [];
+  if (live) {
+    t2.textContent = `🟢 Live · ${people.length} on the call`;
+  } else {
+    const len = meta.unknownLength || !meta.endedAt ? '' : `${formatCallLength(meta.endedAt - meta.startedAt)} · `;
+    t2.textContent = `${len}${joined.length} ${joined.length === 1 ? 'person' : 'people'} joined`;
+  }
+  title.append(t1, t2);
+  head.append(icon, title);
+  box.appendChild(head);
+  const names = live ? people : joined;
+  if (names.length) {
+    const row = document.createElement('div');
+    row.className = 'call-card-people';
+    for (const n of names.slice(0, 12)) {
+      const chip = document.createElement('span');
+      chip.className = 'call-card-person';
+      chip.textContent = n;
+      row.appendChild(chip);
+    }
+    if (names.length > 12) {
+      const more = document.createElement('span');
+      more.className = 'call-card-person';
+      more.textContent = `+${names.length - 12}`;
+      row.appendChild(more);
+    }
+    box.appendChild(row);
+  }
+  if (live) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'call-card-join';
+    if (voiceActive) {
+      btn.textContent = '✅ You’re in this call';
+      btn.disabled = true;
+    } else {
+      btn.textContent = '📞 Join call';
+      btn.addEventListener('click', () => startVoiceCall());
+    }
+    box.appendChild(btn);
+  }
+  container.appendChild(box);
+}
+// The Join button flips to "You're in this call" (and back) as our own call state changes.
+function refreshCallCards() {
+  document.querySelectorAll('.call-card').forEach((card) => {
+    let meta;
+    try { meta = JSON.parse(card.dataset.meta || '{}'); } catch (err) { return; }
+    const id = card.closest('[id^="msg-"]');
+    renderCallCard(card.parentNode, id ? id.id.slice(4) : '', card.dataset.starter, meta);
+  });
+}
+
 function renderChecklist(container, messageId, title, meta) {
   container.textContent = '';
   const box = document.createElement('div');
@@ -11289,6 +11404,7 @@ function renderChecklist(container, messageId, title, meta) {
 
 // --- "/" command suggestions ---
 const SLASH_COMMANDS = [
+  ['/call', '', 'Start a voice call — posts a card anyone can tap to join'],
   ['/roll', '2d6', 'Roll dice (fair — rolled by Valk)'],
   ['/flip', '', 'Flip a coin'],
   ['/8ball', 'will it snow?', 'Ask the magic 8-ball'],

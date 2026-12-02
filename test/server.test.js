@@ -10422,3 +10422,41 @@ describe('/letitsnow (2026-12-01)', () => {
     host.close(); guest.close(); lateWs.close();
   });
 });
+
+describe('voice call cards in chat', () => {
+  test('starting a call posts a joinable card that tracks who is on it and ends when everyone leaves', async () => {
+    const { ws: a, code } = await joinRoom('CallCardA');
+    const b = await joinExistingRoom('CallCardB', code);
+
+    const cardP = waitFor(b, (m) => m.type === 'message' && m.kind === 'call');
+    send(a, { type: 'voice-join' });
+    const card = await cardP;
+    assert.equal(card.name, 'CallCardA');
+    assert.deepEqual(card.meta.people, ['CallCardA']);
+    assert.equal(card.meta.endedAt, null);
+
+    const joinedP = waitFor(a, (m) => m.type === 'call-card-updated' && m.messageId === card.id && m.meta.people.length === 2);
+    send(b, { type: 'voice-join' });
+    const joined = await joinedP;
+    assert.deepEqual(joined.meta.people.sort(), ['CallCardA', 'CallCardB']);
+
+    const leftP = waitFor(b, (m) => m.type === 'call-card-updated' && m.messageId === card.id && m.meta.people.length === 1);
+    send(a, { type: 'voice-leave' });
+    const left = await leftP;
+    assert.deepEqual(left.meta.people, ['CallCardB']);
+    assert.equal(left.meta.endedAt, null);
+
+    const endedP = waitFor(a, (m) => m.type === 'call-card-updated' && m.messageId === card.id && m.meta.endedAt);
+    send(b, { type: 'voice-leave' });
+    const ended = await endedP;
+    assert.deepEqual(ended.meta.people, []);
+    assert.deepEqual(ended.meta.joined.sort(), ['CallCardA', 'CallCardB']);
+
+    // A second call in the same room gets its own fresh card.
+    const card2P = waitFor(b, (m) => m.type === 'message' && m.kind === 'call');
+    send(a, { type: 'voice-join' });
+    const card2 = await card2P;
+    assert.notEqual(card2.id, card.id);
+    send(a, { type: 'voice-leave' });
+  });
+});

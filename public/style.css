@@ -3505,3 +3505,31 @@ body.less-motion .capsule-card.pop .capsule-icon { animation: none; }
 #login-form input { width: 100%; box-sizing: border-box; }
 .season-note { margin: -0.2rem 0 0.8rem; font-size: 0.85rem; font-weight: 600; color: #ffd166; text-align: center; }
 :root[data-theme="light"] .season-note { color: #b45309; }
+
+/* 📞 Voice call card posted in chat */
+.call-bubble { border-left: 3px solid #3ba55d; min-width: min(250px, 70vw); }
+.call-card { display: flex; flex-direction: column; gap: 8px; }
+.call-card-head { display: flex; align-items: center; gap: 10px; }
+.call-card-icon { font-size: 1.5em; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,0.08); flex-shrink: 0; }
+.call-card.live .call-card-icon { background: #3ba55d; animation: call-card-pulse 1.6s ease-in-out infinite; }
+@keyframes call-card-pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(59,165,93,0.6); } 50% { box-shadow: 0 0 0 7px rgba(59,165,93,0); } }
+@media (prefers-reduced-motion: reduce) { .call-card.live .call-card-icon { animation: none; } }
+.call-card-title { display: flex; flex-direction: column; line-height: 1.25; }
+.call-card-sub { font-size: 0.85em; opacity: 0.75; }
+.call-card-people { display: flex; flex-wrap: wrap; gap: 4px; }
+.call-card-person { font-size: 0.8em; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.1); }
+.call-card-join { align-self: flex-start; padding: 7px 16px; border: none; border-radius: 8px; background: #3ba55d; color: #fff; font-weight: 600; cursor: pointer; }
+.call-card-join:hover:not(:disabled) { background: #2f8a4c; }
+.call-card-join:disabled { background: rgba(255,255,255,0.12); cursor: default; }
+
+/* 🛡️ ADMIN tag on the site owner's avatar */
+.avatar.admin-avatar { position: relative; overflow: visible; box-shadow: 0 0 0 2px #f5c542; }
+.avatar.admin-avatar img { border-radius: 50%; width: 100%; height: 100%; object-fit: cover; }
+.admin-tag {
+  position: absolute; top: -13px; left: 50%; transform: translateX(-50%); z-index: 2;
+  font-size: 7px; font-weight: 900; letter-spacing: 0.06em; line-height: 1; white-space: nowrap;
+  padding: 2px 4px; border-radius: 4px; color: #1a1200;
+  background: linear-gradient(180deg, #ffe27a, #f5b301); box-shadow: 0 1px 3px rgba(0,0,0,0.5);
+  pointer-events: none;
+}
+.avatar.small .admin-tag { top: -11px; font-size: 6px; padding: 1px 3px; }
