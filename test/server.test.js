@@ -10460,3 +10460,20 @@ describe('voice call cards in chat', () => {
     send(a, { type: 'voice-leave' });
   });
 });
+
+describe('Key Academy', () => {
+  test('best WPM goes on the room leaderboard and the page is served', async () => {
+    const ws = await connectWs();
+    send(ws, { type: 'arcade-join', code: 'KEYACAD', name: 'Typist', game: 'keyacademy' });
+    const first = await waitFor(ws, (m) => m.type === 'arcade-leaderboard');
+    assert.deepEqual(first.scores, []);
+    await sleep(3100);
+    send(ws, { type: 'arcade-submit-score', score: 38 });
+    const result = await waitFor(ws, (m) => m.type === 'arcade-leaderboard' && m.scores.length);
+    assert.equal(result.scores[0].name, 'Typist');
+    assert.equal(result.scores[0].score, 38);
+    ws.close();
+    const res = await fetch(`${BASE_URL}/keyacademy.html`);
+    assert.equal(res.status, 200);
+  });
+});

@@ -91,6 +91,7 @@ const blockdropLink = document.getElementById('blockdrop-link');
 const mancalaLink = document.getElementById('mancala-link');
 const snowballLink = document.getElementById('snowball-link');
 const bricksLink = document.getElementById('bricks-link');
+const keyacademyLink = document.getElementById('keyacademy-link');
 const wordhuntLink = document.getElementById('wordhunt-link');
 const minesweeperLink = document.getElementById('minesweeper-link');
 const memoryLink = document.getElementById('memory-link');
@@ -520,7 +521,7 @@ let activeReactionPopover = null;
 
 // --- Minigame activity badges ---
 const roomActivity = new Map(); // name -> game code ('bc'|'gw'|'dg')
-const ACTIVITY_BADGES = { bc: '🏝️', gw: '🔺', dg: '🖍️', wb: '🖌️', tv: '❓', tt: '⭕', ch: '♟️', hm: '🪢', sk: '🐍', tf: '🔢', fp: '🛩️', sw: '🕸️', fg: '🔫', wg: '🟩', sf: '🥊', he: '👋', tr: '⌨️', qd: '⚡', dab: '🔲', bingo: '🅱️', sl: '🐍', rv: '⚫', bs: '🚢', st: '🏙️', ck: '🔴', bd: '🧱', mc: '🥣', bk: '💥', gc: '🎁', sb: '☃️', wh: '🔠', mi: '💣', mm: '🧠', ec: '🔁', sd: '🧩' };
+const ACTIVITY_BADGES = { bc: '🏝️', gw: '🔺', dg: '🖍️', wb: '🖌️', tv: '❓', tt: '⭕', ch: '♟️', hm: '🪢', sk: '🐍', tf: '🔢', fp: '🛩️', sw: '🕸️', fg: '🔫', wg: '🟩', sf: '🥊', he: '👋', tr: '⌨️', qd: '⚡', dab: '🔲', bingo: '🅱️', sl: '🐍', rv: '⚫', bs: '🚢', st: '🏙️', ck: '🔴', bd: '🧱', mc: '🥣', bk: '💥', ka: '🎓', gc: '🎁', sb: '☃️', wh: '🔠', mi: '💣', mm: '🧠', ec: '🔁', sd: '🧩' };
 let lastRoomUsers = [];
 // Found by the room-chat client-side correctness audit: tracks the single currently-open message
 // edit form ({ messageId, restore }), so starting a second edit can auto-cancel the first instead
@@ -3824,6 +3825,7 @@ function updateGameLinks() {
   mancalaLink.href = `mancala.html${params}`;
   snowballLink.href = `snowball.html${params}`;
   bricksLink.href = `bricks.html${params}`;
+  keyacademyLink.href = `keyacademy.html${params}`;
   wordhuntLink.href = `wordhunt.html${params}`;
   minesweeperLink.href = `minesweeper.html${params}`;
   memoryLink.href = `memory.html${params}`;
@@ -7272,6 +7274,7 @@ const FUN_SECTIONS = [
     ['🗣️', 'Who said it?', '/whosaid', true],
     ['🔠', 'Word Hunt', 'page:wordhunt-link', true],
     ['💥', 'Brick Blaster', 'page:bricks-link', true],
+    ['⌨️', 'Key Academy (learn to type)', 'page:keyacademy-link', true],
     ['🧱', 'Block Drop', 'page:blockdrop-link', true],
     ['🏙️', 'Skyline Stack', 'page:stack-link', true],
   ]],
@@ -9532,10 +9535,10 @@ const GAME_GROUPS = [
   ['🎉 Party games', ['wordhunt', 'pictionary', 'trivia', 'hangman', 'wordguess', 'typerace', 'quickdraw']],
   ['⚔️ Action', ['blockbattle', 'reload', 'firefight', 'stickfighter', 'fighterplane', 'webswing', 'geometrywave', 'seincejump']],
   ['🧩 Puzzles', ['daily', 'advent', 'blockdrop', 'minesweeper', 'sudoku', 'memory', 'echo', 'g2048']],
-  ['🕹️ More', ['giftcatch', 'stack', 'bricks', 'snake', 'buildcraft', 'hello']],
+  ['🕹️ More', ['keyacademy', 'giftcatch', 'stack', 'bricks', 'snake', 'buildcraft', 'hello']],
 ];
 const NEW_GAMES_UNTIL = Date.parse('2026-12-15T00:00:00Z');
-const NEW_GAMES = ['snowball', 'giftcatch', 'advent', 'dots', 'bingo', 'snakes', 'reversi', 'battleship', 'daily', 'stack', 'checkers', 'blockdrop', 'mancala', 'bricks', 'wordhunt'];
+const NEW_GAMES = ['keyacademy', 'snowball', 'giftcatch', 'advent', 'dots', 'bingo', 'snakes', 'reversi', 'battleship', 'daily', 'stack', 'checkers', 'blockdrop', 'mancala', 'bricks', 'wordhunt'];
 (function groupGameTiles() {
   const grid = document.querySelector('.games-grid');
   if (!grid) return;
@@ -10448,8 +10451,10 @@ function flushOutbox(code) {
 
 
 // --- ✨ What's new (shown once per update to people who've used Valk before) ---
-const WHATS_NEW_VERSION = '2026-12-01';
+const WHATS_NEW_VERSION = '2026-12-02';
 const WHATS_NEW = [
+  ['⌨️', 'Key Academy', 'Learn to touch-type: 28 lessons from the home row to punctuation, a keyboard that shows which finger to use, ⭐ stars, and a room leaderboard for the fastest typist. Games menu → More.'],
+  ['📞', 'Voice calls in the chat', 'Type /call to start a voice call — a card shows up in the chat so anyone can tap Join.'],
   ['🎄', 'The holiday update', 'Open a door a day in the 🎄 Advent calendar (/advent), make a 💌 holiday card (/card), start a 🎅 Secret Santa (/santa join — the host types /santa draw), send a present only your friend can unwrap (/gift @friend), seal a 🔒 time capsule that opens on New Year’s Day (/capsule …), throw a /snowball and try the /xmasquiz.'],
   ['☃️', 'Snowball Duel', 'A new 2-player holiday game: secretly pick where to throw and where to stand — first to 3 hits wins. Play a friend or Valk Bot (it learns your favourite lanes!).'],
   ['🎁', 'Gift Catch', 'A new holiday arcade game: slide the sled to catch presents, grab golden stars and dodge the coal. Games menu → More.'],
@@ -10748,7 +10753,7 @@ function setThreadCount(bubble, messageId, n) {
 
 // --- 🎮 Game invites + 🏆 Room champions ---
 const GAME_ALIASES = {
-  typerace: ['type', 'typing', 'race'], quickdraw: ['quick', 'quickdraw', 'reaction', 'qd', 'fast'], dots: ['dots', 'boxes', 'dotsandboxes', 'dab'], bingo: ['bingo'], snakes: ['snakes', 'ladders', 'snakesandladders', 'sl'], reversi: ['othello', 'rv', 'discs'], battleship: ['ships', 'battleships', 'bs', 'navy'], stack: ['stack', 'tower', 'skyline'], giftcatch: ['gifts', 'gift', 'presents', 'catch', 'gc'], checkers: ['checkers', 'draughts', 'ck'], blockdrop: ['blocks', 'blockdrop', 'drop', 'falling'], mancala: ['mancala', 'kalah', 'seeds'], snowball: ['snowball', 'snowballs', 'duel', 'sbd'], bricks: ['bricks', 'breakout', 'brick', 'paddle'], wordhunt: ['wordhunt', 'hunt', 'boggle', 'letters', 'wordgrid'], wordguess: ['wordle', 'word', 'wg'], hangman: ['hang'], trivia: ['quiz'],
+  typerace: ['type', 'typing', 'race'], quickdraw: ['quick', 'quickdraw', 'reaction', 'qd', 'fast'], dots: ['dots', 'boxes', 'dotsandboxes', 'dab'], bingo: ['bingo'], snakes: ['snakes', 'ladders', 'snakesandladders', 'sl'], reversi: ['othello', 'rv', 'discs'], battleship: ['ships', 'battleships', 'bs', 'navy'], stack: ['stack', 'tower', 'skyline'], giftcatch: ['gifts', 'gift', 'presents', 'catch', 'gc'], checkers: ['checkers', 'draughts', 'ck'], blockdrop: ['blocks', 'blockdrop', 'drop', 'falling'], mancala: ['mancala', 'kalah', 'seeds'], snowball: ['snowball', 'snowballs', 'duel', 'sbd'], bricks: ['bricks', 'breakout', 'brick', 'paddle'], wordhunt: ['wordhunt', 'hunt', 'boggle', 'letters', 'wordgrid'], keyacademy: ['keyacademy', 'keys', 'academy', 'lessons', 'typingclub', 'learntype', 'touchtyping', 'ka'], wordguess: ['wordle', 'word', 'wg'], hangman: ['hang'], trivia: ['quiz'],
   pictionary: ['draw', 'drawing'], chess: [], tictactoe: ['ttt', 'xo', 'connect4', 'connectfour'], blockbattle: ['bb', 'block'], reload: ['gungame', 'gun'],
   buildcraft: ['build', 'craft'], webswing: ['swing', 'spider'], firefight: ['fps', 'shooter'], fighterplane: ['plane', 'planes'],
   geometrywave: ['geometry', 'gw', 'dash'], stickfighter: ['stick', 'fight'], whiteboard: ['board', 'paint'], hello: [], minesweeper: ['mines', 'mine', 'ms', 'sweeper'], memory: ['match', 'pairs', 'cards', 'mm'], echo: ['pattern', 'sequence', 'simon'], sudoku: ['sd', 'numbers'],
@@ -10762,7 +10767,7 @@ const GAME_LABELS = {
   'gw-straight': '🔺 Geometry Wave (straight)', 'tictactoe-tictactoe': '⭕ Tic-Tac-Toe', 'tictactoe-connect4': '🔴 Connect Four',
   'mines-easy': '💣 Minesweeper (easy)', 'mines-medium': '💣 Minesweeper (medium)', 'mines-hard': '💣 Minesweeper (hard)',
   'memory-easy': '🧠 Memory Match (easy)', 'memory-medium': '🧠 Memory Match (medium)', 'memory-hard': '🧠 Memory Match (hard)',
-  echo: '🔁 Echo (in a row)', dots: '🔲 Dots & Boxes (wins)', bingo: '🅱️ Bingo (wins)', snakes: '🐍 Snakes & Ladders (wins)', reversi: '⚫ Reversi (wins)', battleship: '🚢 Battleship (wins)', stack: '🏙️ Skyline Stack (floors)', giftcatch: '🎁 Gift Catch', checkers: '🔴 Checkers (wins)', blockdrop: '🧱 Block Drop', mancala: '🥣 Mancala (wins)', snowball: '☃️ Snowball Duel (wins)', bricks: '💥 Brick Blaster', wordhunt: '🔠 Word Hunt', chatquiz: '🧠 Chat quizzes (wins)',
+  echo: '🔁 Echo (in a row)', dots: '🔲 Dots & Boxes (wins)', bingo: '🅱️ Bingo (wins)', snakes: '🐍 Snakes & Ladders (wins)', reversi: '⚫ Reversi (wins)', battleship: '🚢 Battleship (wins)', stack: '🏙️ Skyline Stack (floors)', giftcatch: '🎁 Gift Catch', checkers: '🔴 Checkers (wins)', blockdrop: '🧱 Block Drop', mancala: '🥣 Mancala (wins)', snowball: '☃️ Snowball Duel (wins)', bricks: '💥 Brick Blaster', wordhunt: '🔠 Word Hunt', keyacademy: '⌨️ Key Academy (WPM)', chatquiz: '🧠 Chat quizzes (wins)',
   'sudoku-easy': '🧩 Sudoku (easy)', 'sudoku-medium': '🧩 Sudoku (medium)', 'sudoku-hard': '🧩 Sudoku (hard)',
 };
 // Leaderboards that store a time as 100000 − tenths of a second (lower time = higher score).

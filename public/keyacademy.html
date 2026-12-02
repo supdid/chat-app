@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Key Academy</title>
+<link rel="icon" href="images/logo.png">
+<link rel="stylesheet" href="keyacademy.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#101828">
+</head>
+<body>
+  <a id="back-link" href="index.html">&larr; Back to chat</a>
+
+  <!-- Lesson map -->
+  <main id="map-view">
+    <h1>⌨️ Key Academy</h1>
+    <p class="tagline">Learn to touch-type one key at a time. Pass a lesson to unlock the next — aim for ⭐⭐⭐!</p>
+    <div class="summary"><span id="total-stars">0 ⭐</span><span id="best-wpm">Best: 0 WPM</span><span id="done-count">0 lessons done</span></div>
+    <section id="weak-panel" class="panel hidden">
+      <h2>🎯 Keys to practise</h2>
+      <div id="weak-keys" class="weak-keys"></div>
+      <button id="weak-btn" class="secondary" type="button">Practise these keys</button>
+    </section>
+    <div id="units"></div>
+    <section class="panel"><h2>🏆 Fastest typists in this room (WPM)</h2><ol id="leaderboard" class="list"><li class="muted">Loading…</li></ol></section>
+    <p class="fineprint">Only lessons typed with 90%+ accuracy count for the leaderboard. Progress is saved on this device.</p>
+  </main>
+
+  <!-- Typing a lesson -->
+  <main id="lesson-view" class="hidden">
+    <div class="lesson-top">
+      <button id="quit-btn" class="secondary small" type="button">✕ Lessons</button>
+      <h2 id="lesson-title">Lesson</h2>
+      <div class="live-stats"><span id="live-wpm">0 WPM</span><span id="live-acc">100%</span></div>
+    </div>
+    <div class="progress"><span id="progress-fill"></span></div>
+    <div id="text-box" class="text-box" aria-live="off"></div>
+    <div id="finger-hint" class="finger-hint">Put your fingers on the home row: <b>A S D F</b> and <b>J K L ;</b></div>
+    <div id="keyboard" class="keyboard" aria-hidden="true"></div>
+    <input id="catcher" class="catcher" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Type here">
+    <p id="tap-hint" class="tap-hint">Tap here or start typing</p>
+  </main>
+
+  <!-- Results -->
+  <div id="results" class="overlay hidden">
+    <div class="results-card">
+      <div id="res-stars" class="res-stars">⭐⭐⭐</div>
+      <h2 id="res-title">Great job!</h2>
+      <div class="res-stats">
+        <div><b id="res-wpm">0</b><span>WPM</span></div>
+        <div><b id="res-acc">0%</b><span>accuracy</span></div>
+        <div><b id="res-time">0s</b><span>time</span></div>
+      </div>
+      <p id="res-goal" class="res-goal"></p>
+      <div id="res-missed" class="res-missed"></div>
+      <div class="res-buttons">
+        <button id="retry-btn" class="secondary" type="button">↻ Try again</button>
+        <button id="next-btn" class="primary" type="button">Next lesson →</button>
+      </div>
+      <button id="map-btn" class="link-btn" type="button">Back to lessons</button>
+    </div>
+  </div>
+
+  <script src="error-report.js"></script>
+  <script src="keyacademy.js"></script>
+  <script src="update-prompt.js"></script>
+</body>
+</html>
