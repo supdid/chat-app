@@ -1151,6 +1151,7 @@ function handleServerMessage(data) {
       break;
 
     case 'joined-room':
+      showAdminSplash(data.code);
       renderPetChip(data.pet || null);
       roomSnowOn = !!data.snow; refreshSnow();
       if (pendingPrefill) {
