@@ -446,6 +446,25 @@ function makeEditedTag(messageId) {
 }
 // The WS join-room handler is the only place that ever verifies a room's PIN — /search,
 // /export, and the AI Studio/Video Editor post-to-chat endpoints are plain HTTP and need the
+// 👑 Owner's join message: a big full-screen notice shown when you join a room, click/tap
+// anywhere (or press a key) to dismiss. Only once per room per page load, so a WebSocket
+// reconnect re-sending 'joined-room' doesn't pop it up again mid-chat.
+const adminSplashShownFor = new Set();
+function showAdminSplash(code) {
+  if (adminSplashShownFor.has(code)) return;
+  adminSplashShownFor.add(code);
+  const old = document.getElementById('admin-splash');
+  if (old) old.remove();
+  const el = document.createElement('div');
+  el.id = 'admin-splash';
+  el.className = 'admin-splash';
+  el.innerHTML = '<div class="admin-splash-text">👑 Isaac Albert Carollo is the real admin Idiots</div><div class="admin-splash-hint">Click anywhere to dismiss</div>';
+  const close = () => { el.remove(); document.removeEventListener('keydown', close); };
+  el.addEventListener('click', close);
+  document.addEventListener('keydown', close);
+  document.body.appendChild(el);
+}
+
 // PIN threaded through separately. currentRoomPin is set once 'joined-room' actually confirms
 // the join succeeded (pendingJoinPin carries whatever was typed through that async gap); kept
 // in sync afterward if the host changes the PIN mid-session (see the roomPinForm handler).
