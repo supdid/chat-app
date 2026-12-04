@@ -58,19 +58,22 @@
       </form>
       <p id="login-error" class="error hidden"></p>
 
-      <button id="account-toggle-btn" type="button" class="link-btn">Sign in to sync your rooms across devices</button>
+      <div id="account-choice" class="account-choice">
+        <button id="account-toggle-btn" type="button" class="account-choice-btn">🔑 Sign in to an account</button>
+        <button id="account-create-toggle-btn" type="button" class="account-choice-btn">✨ Create an account</button>
+      </div>
       <div id="account-panel" class="account-panel hidden">
         <div id="account-signed-out-view">
+          <h3 id="account-mode-title" class="account-mode-title">Sign in</h3>
           <div id="google-signin-container" class="hidden"></div>
           <form id="account-form">
             <input id="account-username-input" type="text" placeholder="Username" maxlength="20" autocomplete="username">
-            <input id="account-email-input" type="email" placeholder="Email (required to create an account)" maxlength="255" autocomplete="email">
             <input id="account-password-input" type="password" placeholder="Password" maxlength="72" autocomplete="current-password">
             <div class="account-actions">
               <button type="submit" id="account-signin-btn">Sign in</button>
-              <button type="button" id="account-signup-btn">Create account</button>
             </div>
           </form>
+          <p id="account-mode-hint" class="account-mode-hint hidden">Pick a username (3-20 letters, numbers or _) and a password (6+ characters). No email needed.</p>
           <p id="account-error" class="error hidden"></p>
         </div>
         <div id="account-signed-in-view" class="hidden">

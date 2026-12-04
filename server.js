@@ -2155,16 +2155,18 @@ app.post('/auth/signup', (req, res) => {
   if (!USERNAME_RE.test(username)) {
     return res.status(400).json({ error: 'Username must be 3-20 letters, numbers, or underscores' });
   }
-  if (!EMAIL_RE.test(email)) return res.status(400).json({ error: 'Enter a valid email address' });
+  // Email is optional now (sign-up only asks for a username + password). Still validated and
+  // capped if some older client sends one.
+  if (email && !EMAIL_RE.test(email)) return res.status(400).json({ error: 'Enter a valid email address' });
   if (password.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
   if (db.getAccountByUsername(username)) return res.status(409).json({ error: 'That username is taken' });
-  if (db.countAccountsByEmail(email) >= MAX_ACCOUNTS_PER_EMAIL) {
+  if (email && db.countAccountsByEmail(email) >= MAX_ACCOUNTS_PER_EMAIL) {
     return res.status(409).json({ error: `This email already has the maximum of ${MAX_ACCOUNTS_PER_EMAIL} accounts` });
   }
 
   const id = crypto.randomUUID();
   const salt = crypto.randomBytes(16).toString('hex');
-  db.createAccount(id, username, email, hashPassword(password, salt), salt);
+  db.createAccount(id, username, email || null, hashPassword(password, salt), salt);
   const token = crypto.randomUUID();
   db.createSession(token, id);
   res.json({ token, username });

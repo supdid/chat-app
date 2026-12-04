@@ -49,9 +49,12 @@ const accountToggleBtn = document.getElementById('account-toggle-btn');
 const accountPanel = document.getElementById('account-panel');
 const accountForm = document.getElementById('account-form');
 const accountUsernameInput = document.getElementById('account-username-input');
-const accountEmailInput = document.getElementById('account-email-input');
 const accountPasswordInput = document.getElementById('account-password-input');
-const accountSignupBtn = document.getElementById('account-signup-btn');
+const accountCreateToggleBtn = document.getElementById('account-create-toggle-btn');
+const accountChoiceEl = document.getElementById('account-choice');
+const accountModeTitle = document.getElementById('account-mode-title');
+const accountModeHint = document.getElementById('account-mode-hint');
+const accountSigninBtn = document.getElementById('account-signin-btn');
 const accountErrorEl = document.getElementById('account-error');
 const accountSignedOutView = document.getElementById('account-signed-out-view');
 const accountSignedInView = document.getElementById('account-signed-in-view');
@@ -3968,7 +3971,7 @@ function renderAccountState() {
   accountSignedOutView.classList.toggle('hidden', signedIn);
   accountSignedInView.classList.toggle('hidden', !signedIn);
   accountSignoutMenuBtn.classList.toggle('hidden', !signedIn);
-  accountToggleBtn.classList.toggle('hidden', signedIn);
+  accountChoiceEl.classList.toggle('hidden', signedIn);
   if (signedIn) {
     accountSignedInName.textContent = accountUsername;
     accountSignoutMenuName.textContent = accountUsername;
@@ -3978,9 +3981,32 @@ function renderAccountState() {
   refreshMyPremium();
 }
 
-accountToggleBtn.addEventListener('click', () => {
-  accountPanel.classList.toggle('hidden');
-});
+// Two separate buttons: "Sign in to an account" and "Create an account". Each opens the same
+// panel in its own mode; clicking the already-open one closes it again.
+let accountMode = 'signin';
+function openAccountMode(mode) {
+  if (!accountPanel.classList.contains('hidden') && accountMode === mode) {
+    accountPanel.classList.add('hidden');
+    accountToggleBtn.classList.remove('active');
+    accountCreateToggleBtn.classList.remove('active');
+    return;
+  }
+  accountMode = mode;
+  const creating = mode === 'signup';
+  accountModeTitle.textContent = creating ? 'Create an account' : 'Sign in';
+  accountSigninBtn.textContent = creating ? 'Create account' : 'Sign in';
+  accountModeHint.classList.toggle('hidden', !creating);
+  accountPasswordInput.setAttribute('autocomplete', creating ? 'new-password' : 'current-password');
+  accountPasswordInput.placeholder = creating ? 'Choose a password' : 'Password';
+  accountUsernameInput.placeholder = creating ? 'Choose a username' : 'Username';
+  accountToggleBtn.classList.toggle('active', !creating);
+  accountCreateToggleBtn.classList.toggle('active', creating);
+  accountErrorEl.classList.add('hidden');
+  accountPanel.classList.remove('hidden');
+  accountUsernameInput.focus();
+}
+accountToggleBtn.addEventListener('click', () => openAccountMode('signin'));
+accountCreateToggleBtn.addEventListener('click', () => openAccountMode('signup'));
 
 // Shared by password sign-in/signup and Google sign-in below — stores the session, refreshes the
 // panel, and syncs recent-rooms both ways so it behaves identically regardless of which auth
@@ -4012,12 +4038,10 @@ async function finishAccountSignIn(data) {
 
 async function handleAccountAuth(path) {
   const username = accountUsernameInput.value.trim();
-  const email = accountEmailInput.value.trim();
   const password = accountPasswordInput.value;
   accountErrorEl.classList.add('hidden');
-  if (!username || !password) return;
-  if (path === '/auth/signup' && !email) {
-    accountErrorEl.textContent = 'Email is required to create an account';
+  if (!username || !password) {
+    accountErrorEl.textContent = 'Enter a username and a password';
     accountErrorEl.classList.remove('hidden');
     return;
   }
@@ -4025,13 +4049,12 @@ async function handleAccountAuth(path) {
     const res = await fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, email, password }),
+      body: JSON.stringify({ username, password }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Something went wrong');
     await finishAccountSignIn(data);
     accountPasswordInput.value = '';
-    accountEmailInput.value = '';
   } catch (err) {
     accountErrorEl.textContent = err.message;
     accountErrorEl.classList.remove('hidden');
@@ -4076,9 +4099,8 @@ async function handleAccountAuth(path) {
 
 accountForm.addEventListener('submit', (e) => {
   e.preventDefault();
-  handleAccountAuth('/auth/login');
+  handleAccountAuth(accountMode === 'signup' ? '/auth/signup' : '/auth/login');
 });
-accountSignupBtn.addEventListener('click', () => handleAccountAuth('/auth/signup'));
 
 // toastMessage lets a caller override the default "you clicked sign out" toast — used by the
 // accountTokenInvalid handler below, where the real story is "your session already expired
