@@ -1353,6 +1353,97 @@ function getAccountFromReq(req) {
   return db.getSessionAccount(token) || null;
 }
 
+// ---- Page Builder (builder.html): only devs and admins ----
+// Allowed: the admin key (the same Bearer key admin.html uses), or a signed-in account on this list.
+const BUILDER_ADMINS = new Set(['supdid67', 'asher']);
+function builderUser(req) {
+  const header = req.get('authorization') || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (!token) return null;
+  const tokenBuf = Buffer.from(token);
+  const keyBuf = Buffer.from(adminKey);
+  if (tokenBuf.length === keyBuf.length && crypto.timingSafeEqual(tokenBuf, keyBuf)) return 'admin';
+  const account = db.getSessionAccount(token);
+  if (account && BUILDER_ADMINS.has(String(account.username).toLowerCase())) return account.username;
+  return null;
+}
+function requireBuilder(req, res, next) {
+  const who = builderUser(req);
+  if (!who) return res.status(403).json({ error: 'The page builder is only for devs and admins.' });
+  req.builderUser = who;
+  next();
+}
+const BUILDER_TYPES = new Set(['frame', 'nav']);
+const isHex = (c) => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c);
+const num = (v, lo, hi, d) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
+};
+// Only our own uploads or https images (never javascript:/data: URLs — they end up in src/url()).
+const builderImage = (u) => (typeof u === 'string' && (/^\/uploads\/[\w.-]+$/.test(u) || /^https:\/\/[^\s"'()<>\\]+$/.test(u)) && u.length <= 500 ? u : '');
+function cleanBuilderPage(data) {
+  const d = data && typeof data === 'object' ? data : {};
+  const out = {
+    bg: isHex(d.bg) ? d.bg : '#0b0b12',
+    bgImage: builderImage(d.bgImage),
+    bgFit: d.bgFit === 'contain' ? 'contain' : 'cover',
+    elements: [],
+  };
+  const list = Array.isArray(d.elements) ? d.elements.slice(0, 300) : [];
+  for (const e of list) {
+    if (!e || typeof e !== 'object' || !BUILDER_TYPES.has(e.type)) continue;
+    out.elements.push({
+      id: String(e.id || '').replace(/[^\w-]/g, '').slice(0, 40) || crypto.randomBytes(6).toString('hex'),
+      type: e.type,
+      x: num(e.x, -50, 150, 10), y: num(e.y, -50, 150, 10),
+      w: num(e.w, 0.5, 200, 20), h: num(e.h, 0.5, 200, 20),
+      color: isHex(e.color) ? e.color : '#2a2a3a',
+      opacity: num(e.opacity, 0, 1, 1),
+      radius: num(e.radius, 0, 50, 0),
+      image: builderImage(e.image),
+      imageFit: e.imageFit === 'contain' ? 'contain' : 'cover',
+      text: typeof e.text === 'string' ? e.text.slice(0, 500) : '',
+      textColor: isHex(e.textColor) ? e.textColor : '#ffffff',
+      fontSize: num(e.fontSize, 6, 160, 20),
+      target: typeof e.target === 'string' ? e.target.replace(/[^\w-]/g, '').slice(0, 40) : '',
+      hidden: !!e.hidden,
+    });
+  }
+  return out;
+}
+const newBuilderId = () => crypto.randomBytes(6).toString('hex');
+app.get('/api/builder/me', (req, res) => {
+  const who = builderUser(req);
+  res.json({ allowed: !!who, user: who || null });
+});
+app.get('/api/builder/pages', requireBuilder, (req, res) => res.json({ pages: db.listBuilderPages() }));
+app.get('/api/builder/pages/:id', requireBuilder, (req, res) => {
+  const page = db.getBuilderPage(String(req.params.id));
+  if (!page) return res.status(404).json({ error: 'No such page' });
+  res.json(page);
+});
+app.post('/api/builder/pages', requireBuilder, (req, res) => {
+  if (db.listBuilderPages().length >= 200) return res.status(400).json({ error: 'That is a lot of pages - delete some first.' });
+  const name = String((req.body && req.body.name) || '').trim().slice(0, 60) || 'Untitled page';
+  const id = newBuilderId();
+  db.createBuilderPage(id, name, cleanBuilderPage({}), req.builderUser);
+  res.json(db.getBuilderPage(id));
+});
+app.put('/api/builder/pages/:id', requireBuilder, (req, res) => {
+  const id = String(req.params.id);
+  const body = req.body || {};
+  const name = String(body.name || '').trim().slice(0, 60) || 'Untitled page';
+  const data = cleanBuilderPage(body.data);
+  // keep the uploads this page uses (unclaimed uploads get swept after a while)
+  for (const u of [data.bgImage, ...data.elements.map((e) => e.image)]) if (u && u.startsWith('/uploads/')) claimUpload(u);
+  if (!db.saveBuilderPage(id, name, data, req.builderUser)) return res.status(404).json({ error: 'No such page' });
+  res.json({ ok: true, page: db.getBuilderPage(id) });
+});
+app.delete('/api/builder/pages/:id', requireBuilder, (req, res) => {
+  if (!db.deleteBuilderPage(String(req.params.id))) return res.status(404).json({ error: 'No such page' });
+  res.json({ ok: true });
+});
+
 // ---- Premium plans ----
 // No real payments yet: a plan only ever gets turned on from the admin panel (/admin/premium/*).
 // premium.html shows these same numbers, fetched from /api/premium/tiers, so this object is the

@@ -3484,6 +3484,43 @@ function getRobuxLeaderboard(limit = 10) {
   return db.prepare('SELECT username, robux FROM accounts WHERE robux > 0 ORDER BY robux DESC, username LIMIT ?').all(limit);
 }
 
+// ---- Page Builder (devs/admins only: builder.html) ----
+// Each page is a JSON document of frames ({x, y, w, h} in % of the page, colour, image, text, and
+// "move to page" links). Kept as one JSON blob per page: the builder always loads/saves whole pages.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS builder_pages (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_by TEXT,
+    updated_by TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )
+`);
+function listBuilderPages() {
+  return db.prepare('SELECT id, name, updated_by AS updatedBy, updated_at AS updatedAt FROM builder_pages ORDER BY created_at').all();
+}
+function getBuilderPage(id) {
+  const row = db.prepare('SELECT id, name, data, updated_at AS updatedAt FROM builder_pages WHERE id = ?').get(id);
+  if (!row) return null;
+  let data;
+  try { data = JSON.parse(row.data); } catch { data = {}; }
+  return { id: row.id, name: row.name, data, updatedAt: row.updatedAt };
+}
+function createBuilderPage(id, name, data, by) {
+  const now = Date.now();
+  db.prepare('INSERT INTO builder_pages (id, name, data, created_by, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(id, name, JSON.stringify(data), by, by, now, now);
+}
+function saveBuilderPage(id, name, data, by) {
+  return db.prepare('UPDATE builder_pages SET name = ?, data = ?, updated_by = ?, updated_at = ? WHERE id = ?')
+    .run(name, JSON.stringify(data), by, Date.now(), id).changes > 0;
+}
+function deleteBuilderPage(id) {
+  return db.prepare('DELETE FROM builder_pages WHERE id = ?').run(id).changes > 0;
+}
+
 module.exports = {
   getRobux,
   claimDailyRobux,
@@ -3790,4 +3827,9 @@ module.exports = {
   getScorptureBonusSubscribers,
   getScorptureOverlays,
   setScorptureOverlays,
+  listBuilderPages,
+  getBuilderPage,
+  createBuilderPage,
+  saveBuilderPage,
+  deleteBuilderPage,
 };

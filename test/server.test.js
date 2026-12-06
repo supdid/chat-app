@@ -10521,3 +10521,65 @@ describe('Key Academy', () => {
     guest.close(); wa.close(); wb.close();
   });
 });
+
+describe('page builder (devs and admins only)', () => {
+  const json = { 'Content-Type': 'application/json' };
+  async function signup(username) {
+    const r = await fetch(`${BASE_URL}/auth/signup`, {
+      method: 'POST', headers: json,
+      body: JSON.stringify({ username, password: 'pass1234', email: `${username.toLowerCase()}@test.com` }),
+    }).then((res) => res.json());
+    return r.token;
+  }
+  const keyNow = () => JSON.parse(fs.readFileSync(path.join(server.dir, 'admin-key.json'), 'utf8')).key;
+  const auth = (t) => ({ ...json, Authorization: `Bearer ${t}` });
+
+  test('ordinary accounts and strangers are turned away', async () => {
+    const token = await signup('BuilderNobody');
+    assert.equal((await fetch(`${BASE_URL}/api/builder/pages`)).status, 403);
+    assert.equal((await fetch(`${BASE_URL}/api/builder/pages`, { headers: auth(token) })).status, 403);
+    const me = await fetch(`${BASE_URL}/api/builder/me`, { headers: auth(token) }).then((r) => r.json());
+    assert.equal(me.allowed, false);
+    const make = await fetch(`${BASE_URL}/api/builder/pages`, { method: 'POST', headers: auth(token), body: '{}' });
+    assert.equal(make.status, 403);
+  });
+
+  test('an admin account and the admin key can make, save, list and delete pages; bad picture links are dropped', async () => {
+    const token = await signup('asher');
+    const me = await fetch(`${BASE_URL}/api/builder/me`, { headers: auth(token) }).then((r) => r.json());
+    assert.equal(me.allowed, true);
+    const a = await fetch(`${BASE_URL}/api/builder/pages`, { method: 'POST', headers: auth(token), body: JSON.stringify({ name: 'Home' }) }).then((r) => r.json());
+    const b = await fetch(`${BASE_URL}/api/builder/pages`, { method: 'POST', headers: auth(keyNow()), body: JSON.stringify({ name: 'Shop' }) }).then((r) => r.json());
+    assert.equal(a.data.bg, '#0b0b12'); // starts dark
+    const data = {
+      bg: '#101010', bgImage: 'javascript:alert(1)',
+      elements: [
+        { id: 'f1', type: 'frame', x: 10, y: 10, w: 30, h: 20, color: '#ff0000', image: '/uploads/pic.png', text: '<b>hi</b>' },
+        { id: 'n1', type: 'nav', x: 70, y: 80, w: 20, h: 10, color: '#5b3df5', target: b.id, hidden: true },
+        { id: 'x', type: 'script', x: 0, y: 0, w: 1, h: 1 },
+        { id: 'f2', type: 'frame', x: 1, y: 1, w: 9999, h: 5, color: 'red', image: 'https://ok.example/a.png"); background:url(x' },
+      ],
+    };
+    const put = await fetch(`${BASE_URL}/api/builder/pages/${a.id}`, { method: 'PUT', headers: auth(token), body: JSON.stringify({ name: 'Home', data }) });
+    assert.equal(put.status, 200);
+    const got = await fetch(`${BASE_URL}/api/builder/pages/${a.id}`, { headers: auth(keyNow()) }).then((r) => r.json());
+    assert.equal(got.data.bgImage, '');
+    assert.equal(got.data.elements.length, 3);
+    assert.equal(got.data.elements[0].image, '/uploads/pic.png');
+    assert.equal(got.data.elements[0].text, '<b>hi</b>'); // shown with textContent, never as HTML
+    assert.equal(got.data.elements[1].target, b.id);
+    assert.equal(got.data.elements[1].hidden, true);
+    assert.equal(got.data.elements[2].image, '');
+    assert.equal(got.data.elements[2].color, '#2a2a3a');
+    assert.equal(got.data.elements[2].w, 200);
+    const list = await fetch(`${BASE_URL}/api/builder/pages`, { headers: auth(token) }).then((r) => r.json());
+    assert.deepEqual(list.pages.map((p) => p.name).slice(-2), ['Home', 'Shop']);
+    assert.equal((await fetch(`${BASE_URL}/api/builder/pages/${b.id}`, { method: 'DELETE', headers: auth(token) })).status, 200);
+    assert.equal((await fetch(`${BASE_URL}/api/builder/pages/${b.id}`, { headers: auth(token) })).status, 404);
+  });
+
+  test('builder.html is served', async () => {
+    const html = await fetch(`${BASE_URL}/builder.html`).then((r) => r.text());
+    assert.match(html, /Page Builder/);
+  });
+});
