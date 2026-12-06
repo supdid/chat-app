@@ -10656,3 +10656,21 @@ describe('page builder (devs and admins only)', () => {
     assert.match(html, /Page Builder/);
   });
 });
+
+describe('same name open in two tabs/devices', () => {
+  test('the newer tab takes the seat with close code 4000 and nobody sees a fresh "joined the room"', async () => {
+    const { ws: host, code } = await joinRoom('TwoTabHost');
+    const tab1 = await joinExistingRoom('TwoTabby', code);
+    await sleep(150);
+    const seen = [];
+    const h = (data) => { const m = JSON.parse(data); if (m.type === 'system') seen.push(m.text); };
+    host.on('message', h);
+    const closed = new Promise((resolve) => tab1.on('close', (c) => resolve(c)));
+    const tab2 = await joinExistingRoom('TwoTabby', code);
+    assert.equal(await closed, 4000, 'the older tab is told why it was closed (so it does not reconnect and fight back)');
+    await sleep(250);
+    host.off('message', h);
+    assert.ok(!seen.some((t) => /TwoTabby (joined|left) the room/.test(t)), `no join/leave spam: ${JSON.stringify(seen)}`);
+    host.close(); tab2.close();
+  });
+});

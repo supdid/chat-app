@@ -12485,10 +12485,12 @@ wss.on('connection', (ws, req) => {
       // its way out. So the newest connection always wins: evict whichever old same-named
       // socket is here (closing it too, in case it's a real still-live second tab, so that tab
       // visibly disconnects rather than silently losing room updates) and let this join proceed.
+      let tookOverSeat = false;
       for (const c of [...room.clients]) {
         if (c !== ws && c.profile && c.profile.name === ws.profile.name) {
           leaveRoom(c, false);
           try { c.close(4000, 'Reconnected from another tab'); } catch {}
+          tookOverSeat = true;
         }
       }
       room.clients.add(ws);
@@ -12560,7 +12562,8 @@ wss.on('connection', (ws, req) => {
         pinRequired: !!(dbRoom && dbRoom.pin_required),
         voiceCallActive: !!(room.voice && room.voice.size > 0),
       });
-      broadcastRoom(code, { type: 'system', text: `${ws.profile.name} joined the room`, at: Date.now(), presence: true }, ws);
+      // (Not when this just replaced their own other tab/device: they never left, so no "joined".)
+      if (!tookOverSeat) broadcastRoom(code, { type: 'system', text: `${ws.profile.name} joined the room`, at: Date.now(), presence: true }, ws);
       broadcastRoom(code, { type: 'presence', users: roomUsers(code) });
       announceBirthday(code, ws);
       return;

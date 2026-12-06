@@ -3607,3 +3607,4 @@ body.less-motion .capsule-card.pop .capsule-icon { animation: none; }
 .avatar.dev-avatar { position: relative; overflow: visible; box-shadow: 0 0 0 2px #9b7bff; }
 .avatar.dev-avatar img { border-radius: 50%; width: 100%; height: 100%; object-fit: cover; }
 .admin-tag.dev-tag { color: #fff; background: linear-gradient(180deg, #a98bff, #6a3df5); }
+.connection-banner-btn { margin-left: 0.5rem; padding: 0.2rem 0.7rem; border-radius: 6px; border: 0; background: #2a1c00; color: #ffe2a8; font-weight: 700; cursor: pointer; }

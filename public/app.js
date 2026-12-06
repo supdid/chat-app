@@ -1010,7 +1010,7 @@ function connect() {
     handleServerMessage(data);
   });
 
-  ws.addEventListener('close', () => {
+  ws.addEventListener('close', (ev) => {
     // The server already drops this client from any active voice call the moment its socket
     // closes (leaveRoom → the call roster loses this participant, everyone else gets
     // removeVoicePeer) — but without this, the client's own state doesn't know that happened:
@@ -1025,6 +1025,21 @@ function connect() {
     // first page load, before any screen has been shown yet) — an initial connection failure
     // already has its own dedicated login-screen error path (see setLoginPending/loginErrorEl).
     if (myProfile) connectionBannerEl.classList.remove('hidden');
+    // 4000 = this name was opened in the same room from another tab/device, which took the seat.
+    // Reconnecting automatically would take it back, that tab would do the same, and the two
+    // would swap forever (posting "X joined the room" every couple of seconds). So stop here and
+    // let the person choose to use Valk in this tab instead.
+    if (ev && ev.code === 4000) {
+      connectionBannerEl.textContent = 'Valk is open in another tab or device. ';
+      const here = document.createElement('button');
+      here.type = 'button';
+      here.className = 'connection-banner-btn';
+      here.textContent = 'Use Valk here';
+      here.onclick = () => { connectionBannerEl.textContent = 'Reconnecting…'; connect(); };
+      connectionBannerEl.appendChild(here);
+      connectionBannerEl.classList.remove('hidden');
+      return;
+    }
     setTimeout(connect, 1500);
   });
 }
