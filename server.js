@@ -1355,7 +1355,7 @@ function getAccountFromReq(req) {
 
 // ---- Page Builder (builder.html): only devs and admins ----
 // Allowed: the admin key (the same Bearer key admin.html uses), or a signed-in account on this list.
-const BUILDER_ADMINS = new Set(['supdid67', 'asher']);
+const BUILDER_ADMINS = new Set(['supdid67', 'asher', 'aadibhangoat67']);
 function builderUser(req) {
   const header = req.get('authorization') || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
@@ -4461,7 +4461,7 @@ const BB_RESPAWN_GRACE_MS = Number(process.env.BB_RESPAWN_GRACE_MS ?? 500);
 // it. The client-only hacks (no clip, fly, speed, etc.) can't be server-enforced in a game that
 // already trusts reported positions, but the ones that touch OTHER players (god mode, one-hit
 // kills, rapid fire, infinite range) are applied here, so they only ever work for these accounts.
-const BB_HACK_ADMINS = new Set(['supdid67', 'asher']);
+const BB_HACK_ADMINS = new Set(['supdid67', 'asher', 'aadibhangoat67']);
 const BB_SERVER_HACKS = ['god', 'onehit', 'rapid', 'infrange'];
 function isBbHackAdmin(account) {
   return !!(account && BB_HACK_ADMINS.has(String(account.username).toLowerCase()));
