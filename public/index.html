@@ -426,6 +426,10 @@
         <h2>Room</h2>
         <button id="menu-close-btn" class="icon-btn" aria-label="Close menu">✕</button>
       </div>
+      <!-- Devs and admins only: dev-menu.js shows this when the server says this account may use the builder -->
+      <div id="dev-menu-section" class="menu-section dev-menu-section hidden">
+        <a id="builder-link" href="builder.html" class="menu-link dev-menu-link">🧱 Page Builder — make a website page <span class="dev-badge">DEV</span></a>
+      </div>
       <p id="menu-room-topic" class="menu-room-topic hidden"></p>
       <div class="my-profile">
         <button id="my-avatar-btn" class="my-avatar-btn" aria-label="Change your profile picture" type="button"></button>
@@ -993,5 +997,6 @@
   <script src="stickers.js"></script>
   <script src="app.js"></script>
   <script src="update-prompt.js"></script>
+  <script src="dev-menu.js"></script>
 </body>
 </html>

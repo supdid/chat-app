@@ -2226,6 +2226,14 @@ function makeAvatar(name, size, flair) {
     tag.textContent = 'ADMIN';
     tag.title = 'Valk admin';
     el.appendChild(tag);
+  } else if (flair && flair.dev) {
+    // A Valk developer's DEV tag (same idea as ADMIN, set per account by the server).
+    el.classList.add('dev-avatar');
+    const tag = document.createElement('span');
+    tag.className = 'admin-tag dev-tag';
+    tag.textContent = 'DEV';
+    tag.title = 'Valk developer';
+    el.appendChild(tag);
   }
   return el;
 }

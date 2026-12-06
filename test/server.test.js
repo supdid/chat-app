@@ -10617,6 +10617,34 @@ describe('page builder (devs and admins only)', () => {
     assert.match(await fetch(`${BASE_URL}/p/${b.id}`).then((r) => r.text()), /page\.js/);
   });
 
+  test('the menu has a Page Builder link that starts hidden; dev-menu.js shows it only when /api/builder/me allows', async () => {
+    const html = await fetch(`${BASE_URL}/`).then((r) => r.text());
+    assert.match(html, /id="dev-menu-section" class="[^"]*\bhidden\b/);
+    assert.ok(html.indexOf('dev-menu-section') < html.indexOf('menu-room-topic'), 'the builder link is the first thing in the menu');
+    const js = await fetch(`${BASE_URL}/dev-menu.js`).then((r) => r.text());
+    assert.match(js, /\/api\/builder\/me/);
+    assert.equal((await fetch(`${BASE_URL}/api/builder/me`).then((r) => r.json())).allowed, false);
+  });
+
+  test('aadibhangoat67 gets a DEV tag on his messages (by account, not by name); ordinary accounts and guests don\'t', async () => {
+    const dev = await signup('aadibhangoat67');
+    const plain = await signup('NotADev');
+    const { ws: host, code } = await joinRoom('aadibhangoat67'); // a guest using the same name gets nothing
+    const devWs = await joinAsAccount('DevPerson', dev, code);
+    const plainWs = await joinAsAccount('PlainPerson', plain, code);
+    send(devWs, { type: 'message', text: 'dev says hi' });
+    const m1 = await waitFor(host, (m) => m.type === 'message' && m.text === 'dev says hi');
+    assert.equal(m1.flair && m1.flair.dev, true);
+    assert.ok(!m1.flair.admin);
+    send(plainWs, { type: 'message', text: 'plain says hi' });
+    const m2 = await waitFor(host, (m) => m.type === 'message' && m.text === 'plain says hi');
+    assert.ok(!(m2.flair && m2.flair.dev));
+    send(host, { type: 'message', text: 'guest says hi' });
+    const m3 = await waitFor(devWs, (m) => m.type === 'message' && m.text === 'guest says hi');
+    assert.ok(!(m3.flair && m3.flair.dev));
+    host.close(); devWs.close(); plainWs.close();
+  });
+
   test('builder.html is served', async () => {
     const html = await fetch(`${BASE_URL}/builder.html`).then((r) => r.text());
     assert.match(html, /Page Builder/);

@@ -851,13 +851,20 @@ function listPremiumAccounts() {
 // What other people see next to a premium user's name. Kept tiny (it rides on every message).
 // The site owner's account gets an ADMIN tag on their avatar. Keyed by account (never by
 // display name), so typing the same name as a guest can't fake it.
+// Valk developers get a DEV tag the same way.
 const SITE_ADMIN_USERNAMES = new Set(['supdid67']);
+const SITE_DEV_USERNAMES = new Set(['aadibhangoat67']);
 function accountFlair(accountId) {
   const p = getActivePremium(accountId);
   const acct = accountId ? db.prepare('SELECT username FROM accounts WHERE id = ?').get(accountId) : null;
-  const admin = !!(acct && SITE_ADMIN_USERNAMES.has(String(acct.username).toLowerCase()));
-  if (!p) return admin ? { tier: null, nameColor: null, bubble: null, admin: true } : null;
-  return admin ? { tier: p.tier, nameColor: p.nameColor, bubble: p.bubble, admin: true } : { tier: p.tier, nameColor: p.nameColor, bubble: p.bubble };
+  const uname = acct ? String(acct.username).toLowerCase() : '';
+  const admin = !!(acct && SITE_ADMIN_USERNAMES.has(uname));
+  const dev = !admin && !!(acct && SITE_DEV_USERNAMES.has(uname));
+  if (!p && !admin && !dev) return null;
+  const out = p ? { tier: p.tier, nameColor: p.nameColor, bubble: p.bubble } : { tier: null, nameColor: null, bubble: null };
+  if (admin) out.admin = true;
+  if (dev) out.dev = true;
+  return out;
 }
 
 function getRoom(code) {

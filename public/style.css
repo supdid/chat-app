@@ -3597,3 +3597,13 @@ body.less-motion .capsule-card.pop .capsule-icon { animation: none; }
   from { opacity: 0; transform: scale(0.95); }
   to { opacity: 1; transform: scale(1); }
 }
+
+/* Page Builder link at the top of the menu (devs and admins only — see dev-menu.js) */
+.dev-menu-section { margin-top: 0; }
+.menu-link.dev-menu-link { background: linear-gradient(135deg, #7a62ff, #c04dff); color: #fff; }
+.dev-badge { font-size: 0.7em; background: #0006; color: #fff; padding: 1px 6px; border-radius: 6px; margin-left: 6px; vertical-align: middle; }
+
+/* 🛠️ DEV tag on a Valk developer's avatar (accountFlair in db.js) — like the ADMIN tag, in purple */
+.avatar.dev-avatar { position: relative; overflow: visible; box-shadow: 0 0 0 2px #9b7bff; }
+.avatar.dev-avatar img { border-radius: 50%; width: 100%; height: 100%; object-fit: cover; }
+.admin-tag.dev-tag { color: #fff; background: linear-gradient(180deg, #a98bff, #6a3df5); }
