@@ -1443,6 +1443,43 @@ app.delete('/api/builder/pages/:id', requireBuilder, (req, res) => {
   if (!db.deleteBuilderPage(String(req.params.id))) return res.status(404).json({ error: 'No such page' });
   res.json({ ok: true });
 });
+// Publish: everyone can see the page at /p/<id>. {linked: true} also publishes every page you can
+// reach through its Move-to-page buttons, so a visitor never clicks into a page they can't see.
+const navTargets = (page) => (page && page.data && page.data.elements || []).filter((e) => e.type === 'nav' && e.target).map((e) => e.target);
+app.post('/api/builder/pages/:id/publish', requireBuilder, (req, res) => {
+  const start = db.getBuilderPage(String(req.params.id));
+  if (!start) return res.status(404).json({ error: 'No such page' });
+  const wantLinked = !!(req.body && req.body.linked);
+  const seen = new Set([start.id]);
+  const queue = [start];
+  const published = [];
+  const unpublishedLinks = [];
+  while (queue.length) {
+    const p = queue.shift();
+    if (p === start || wantLinked) { db.publishBuilderPage(p.id); published.push({ id: p.id, name: p.name }); }
+    for (const t of navTargets(p)) {
+      if (seen.has(t)) continue;
+      seen.add(t);
+      const next = db.getBuilderPage(t);
+      if (!next) continue;
+      if (wantLinked) queue.push(next);
+      else if (!db.getPublishedPage(t)) unpublishedLinks.push({ id: next.id, name: next.name });
+    }
+  }
+  res.json({ ok: true, url: `/p/${start.id}`, published, unpublishedLinks });
+});
+app.post('/api/builder/pages/:id/unpublish', requireBuilder, (req, res) => {
+  if (!db.unpublishBuilderPage(String(req.params.id))) return res.status(404).json({ error: 'No such page' });
+  res.json({ ok: true });
+});
+// What everyone can see: only published pages, and only their published copy.
+app.get('/api/pages', (req, res) => res.json({ pages: db.listPublishedPages() }));
+app.get('/api/pages/:id', (req, res) => {
+  const page = db.getPublishedPage(String(req.params.id));
+  if (!page) return res.status(404).json({ error: "That page isn't published." });
+  res.json(page);
+});
+app.get(['/p', '/p/:id'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'page.html')));
 
 // ---- Premium plans ----
 // No real payments yet: a plan only ever gets turned on from the admin panel (/admin/premium/*).

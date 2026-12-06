@@ -10578,6 +10578,45 @@ describe('page builder (devs and admins only)', () => {
     assert.equal((await fetch(`${BASE_URL}/api/builder/pages/${b.id}`, { headers: auth(token) })).status, 404);
   });
 
+  test('publishing: only published pages are public, as they were when published; linked pages can go too', async () => {
+    const key = keyNow();
+    const mk = (name) => fetch(`${BASE_URL}/api/builder/pages`, { method: 'POST', headers: auth(key), body: JSON.stringify({ name }) }).then((r) => r.json());
+    const a = await mk('Pub Home');
+    const b = await mk('Pub Shop');
+    const save = (p, text) => fetch(`${BASE_URL}/api/builder/pages/${p.id}`, { method: 'PUT', headers: auth(key), body: JSON.stringify({ name: p.name,
+      data: { elements: [{ id: 'n', type: 'nav', x: 1, y: 1, w: 10, h: 10, text, target: p === a ? b.id : '' }] } }) });
+    await save(a, 'v1');
+    await save(b, 'shop');
+    // not published yet: nobody can see it
+    assert.equal((await fetch(`${BASE_URL}/api/pages/${a.id}`)).status, 404);
+    // strangers can't publish
+    const nobody = await signup('PubNobody');
+    assert.equal((await fetch(`${BASE_URL}/api/builder/pages/${a.id}/publish`, { method: 'POST', headers: auth(nobody), body: '{}' })).status, 403);
+    // publish just this page: told that its button goes to an unpublished page
+    const r1 = await fetch(`${BASE_URL}/api/builder/pages/${a.id}/publish`, { method: 'POST', headers: auth(key), body: '{}' }).then((r) => r.json());
+    assert.equal(r1.url, `/p/${a.id}`);
+    assert.deepEqual(r1.unpublishedLinks.map((p) => p.id), [b.id]);
+    const pubA = await fetch(`${BASE_URL}/api/pages/${a.id}`).then((r) => r.json());
+    assert.equal(pubA.data.elements[0].text, 'v1');
+    assert.equal((await fetch(`${BASE_URL}/api/pages/${b.id}`)).status, 404);
+    // later edits stay private until published again
+    await save(a, 'v2');
+    assert.equal((await fetch(`${BASE_URL}/api/pages/${a.id}`).then((r) => r.json())).data.elements[0].text, 'v1');
+    const r2 = await fetch(`${BASE_URL}/api/builder/pages/${a.id}/publish`, { method: 'POST', headers: auth(key), body: JSON.stringify({ linked: true }) }).then((r) => r.json());
+    assert.deepEqual(r2.published.map((p) => p.id).sort(), [a.id, b.id].sort());
+    assert.equal((await fetch(`${BASE_URL}/api/pages/${a.id}`).then((r) => r.json())).data.elements[0].text, 'v2');
+    assert.equal((await fetch(`${BASE_URL}/api/pages/${b.id}`)).status, 200);
+    const list = await fetch(`${BASE_URL}/api/pages`).then((r) => r.json());
+    assert.ok(list.pages.some((p) => p.id === a.id));
+    const builderList = await fetch(`${BASE_URL}/api/builder/pages`, { headers: auth(key) }).then((r) => r.json());
+    assert.ok(builderList.pages.find((p) => p.id === a.id).publishedAt);
+    // take it down
+    assert.equal((await fetch(`${BASE_URL}/api/builder/pages/${a.id}/unpublish`, { method: 'POST', headers: auth(key) })).status, 200);
+    assert.equal((await fetch(`${BASE_URL}/api/pages/${a.id}`)).status, 404);
+    // the viewer page is served at /p/<id>
+    assert.match(await fetch(`${BASE_URL}/p/${b.id}`).then((r) => r.text()), /page\.js/);
+  });
+
   test('builder.html is served', async () => {
     const html = await fetch(`${BASE_URL}/builder.html`).then((r) => r.text());
     assert.match(html, /Page Builder/);

@@ -3498,15 +3498,36 @@ db.exec(`
     updated_at INTEGER NOT NULL
   )
 `);
+// Publishing copies the page as it is right now into published_data: later edits stay private until
+// the page is published again. Only published pages can be seen by everyone (page.html / /p/<id>).
+ensureColumn('builder_pages', 'published_data', 'TEXT');
+ensureColumn('builder_pages', 'published_at', 'INTEGER');
 function listBuilderPages() {
-  return db.prepare('SELECT id, name, updated_by AS updatedBy, updated_at AS updatedAt FROM builder_pages ORDER BY created_at').all();
+  return db.prepare(`SELECT id, name, updated_by AS updatedBy, updated_at AS updatedAt, published_at AS publishedAt
+    FROM builder_pages ORDER BY created_at`).all();
 }
 function getBuilderPage(id) {
-  const row = db.prepare('SELECT id, name, data, updated_at AS updatedAt FROM builder_pages WHERE id = ?').get(id);
+  const row = db.prepare('SELECT id, name, data, updated_at AS updatedAt, published_at AS publishedAt FROM builder_pages WHERE id = ?').get(id);
   if (!row) return null;
   let data;
   try { data = JSON.parse(row.data); } catch { data = {}; }
-  return { id: row.id, name: row.name, data, updatedAt: row.updatedAt };
+  return { id: row.id, name: row.name, data, updatedAt: row.updatedAt, publishedAt: row.publishedAt || null };
+}
+function publishBuilderPage(id) {
+  return db.prepare('UPDATE builder_pages SET published_data = data, published_at = ? WHERE id = ?').run(Date.now(), id).changes > 0;
+}
+function unpublishBuilderPage(id) {
+  return db.prepare('UPDATE builder_pages SET published_data = NULL, published_at = NULL WHERE id = ?').run(id).changes > 0;
+}
+function getPublishedPage(id) {
+  const row = db.prepare('SELECT id, name, published_data AS data, published_at AS publishedAt FROM builder_pages WHERE id = ? AND published_data IS NOT NULL').get(id);
+  if (!row) return null;
+  let data;
+  try { data = JSON.parse(row.data); } catch { data = {}; }
+  return { id: row.id, name: row.name, data, publishedAt: row.publishedAt };
+}
+function listPublishedPages() {
+  return db.prepare('SELECT id, name, published_at AS publishedAt FROM builder_pages WHERE published_data IS NOT NULL ORDER BY created_at').all();
 }
 function createBuilderPage(id, name, data, by) {
   const now = Date.now();
@@ -3832,4 +3853,8 @@ module.exports = {
   createBuilderPage,
   saveBuilderPage,
   deleteBuilderPage,
+  publishBuilderPage,
+  unpublishBuilderPage,
+  getPublishedPage,
+  listPublishedPages,
 };

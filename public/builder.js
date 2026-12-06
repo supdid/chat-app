@@ -68,6 +68,7 @@
     history.replaceState(null, '', `?page=${encodeURIComponent(id)}`);
     renderPageSelect();
     render();
+    renderPublishButton();
   }
   async function createPage(name) {
     await flushSave();
@@ -421,6 +422,7 @@
   // ---- keys ----
   document.addEventListener('keydown', (ev) => {
     if (!$('test-view').hidden) { if (ev.key === 'Escape') stopTest(); return; }
+    if (!$('pub-modal').hidden) { if (ev.key === 'Escape') $('pub-modal').hidden = true; return; }
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !typing) { ev.preventDefault(); ev.shiftKey ? redo() : undo(); return; }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'y' && !typing) { ev.preventDefault(); redo(); return; }
@@ -493,6 +495,70 @@
     const e = testPage.data.elements.find((x) => x.id === d.dataset.id);
     if (e && e.target) showTest(e.target);
   });
+
+  // ---- 🌐 Publish: a copy of the page as it is now goes live at /p/<id> for everyone ----
+  // (edits after that stay private until you publish again)
+  const pageInfo = () => pages.find((p) => p.id === page.id) || {};
+  const liveUrl = () => `${location.origin}/p/${page.id}`;
+  function renderPublishButton() {
+    const info = pageInfo();
+    const b = $('publish');
+    b.classList.toggle('published', !!info.publishedAt);
+    b.innerHTML = info.publishedAt ? '<span class="live-dot"></span>Live' : '🌐 Publish';
+    b.title = info.publishedAt ? 'This page is live for everyone - click to update it or get the link' : 'Let everyone see this page';
+  }
+  function openPublish(note) {
+    const info = pageInfo();
+    const live = !!info.publishedAt;
+    $('pub-title').textContent = live ? `"${page.name}" is live` : `Publish "${page.name}"`;
+    $('pub-msg').textContent = note || (live
+      ? `Everyone can see it at this link. It shows the page as it was on ${new Date(info.publishedAt).toLocaleString()}. Made changes since? Press Update to put them live.`
+      : 'Everyone with the link will be able to see this page (they can\'t change it). Changes you make later stay private until you publish again.');
+    $('pub-link-row').hidden = !live;
+    $('pub-link').value = liveUrl();
+    $('pub-open').href = `/p/${page.id}`;
+    $('pub-unpublish').hidden = !live;
+    $('pub-go').textContent = live ? '🌐 Update live page' : '🌐 Publish';
+    $('pub-warn').hidden = true;
+    $('pub-linked').hidden = true;
+    $('pub-modal').hidden = false;
+  }
+  async function publish(linked) {
+    await flushSave();
+    if (dirty) { alert("The page didn't save, so it can't be published yet."); return; }
+    const r = await api('POST', `/api/builder/pages/${encodeURIComponent(page.id)}/publish`, { linked });
+    const now = Date.now();
+    for (const p of r.published) { const info = pages.find((x) => x.id === p.id); if (info) info.publishedAt = now; }
+    renderPublishButton();
+    openPublish(linked && r.published.length > 1
+      ? `Done! This page and ${r.published.length - 1} linked page${r.published.length > 2 ? 's are' : ' is'} live for everyone.`
+      : 'Done! Everyone can see it at this link:');
+    if (r.unpublishedLinks.length) {
+      const names = r.unpublishedLinks.map((p) => `"${p.name}"`).join(', ');
+      $('pub-warn').textContent = `Heads up: its Move to page buttons go to ${names}, which ${r.unpublishedLinks.length > 1 ? "aren't" : "isn't"} published, so those buttons won't work for visitors.`;
+      $('pub-warn').hidden = false;
+      $('pub-linked').hidden = false;
+    }
+  }
+  $('publish').onclick = () => openPublish();
+  $('pub-go').onclick = () => publish(false).catch((err) => alert(`Couldn't publish: ${err.message}`));
+  $('pub-linked').onclick = () => publish(true).catch((err) => alert(`Couldn't publish: ${err.message}`));
+  $('pub-close').onclick = () => { $('pub-modal').hidden = true; };
+  $('pub-modal').addEventListener('click', (ev) => { if (ev.target === $('pub-modal')) $('pub-modal').hidden = true; });
+  $('pub-copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(liveUrl()); $('pub-copy').textContent = 'Copied!'; }
+    catch { $('pub-link').select(); }
+    setTimeout(() => { $('pub-copy').textContent = 'Copy'; }, 1500);
+  };
+  $('pub-unpublish').onclick = async () => {
+    if (!confirm(`Take "${page.name}" down? Nobody else will be able to see it until you publish it again.`)) return;
+    try {
+      await api('POST', `/api/builder/pages/${encodeURIComponent(page.id)}/unpublish`);
+      pageInfo().publishedAt = null;
+      renderPublishButton();
+      $('pub-modal').hidden = true;
+    } catch (err) { alert(`Couldn't take it down: ${err.message}`); }
+  };
 
   boot().catch((err) => { $('gate-msg').textContent = `Something went wrong: ${err.message}`; });
 })();

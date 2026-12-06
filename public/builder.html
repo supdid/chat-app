@@ -46,6 +46,7 @@
         <button id="redo" title="Redo (Ctrl+Y)">↷</button>
         <span id="save-state" class="save-state">Saved</span>
         <button id="test" class="primary" title="Try the page as a visitor would see it">▶ Test</button>
+        <button id="publish" title="Let everyone see this page">🌐 Publish</button>
       </div>
     </header>
 
@@ -60,6 +61,7 @@
             drag it to move it, and drag its corners to resize it.</p>
           <p>Press <b>▶ Test</b> to try the page: all the editing outlines disappear and the
             <b>Move to page</b> buttons work.</p>
+          <p>Press <b>🌐 Publish</b> when it's ready: everyone gets a link to see it (they can't change it).</p>
           <p class="hint">Keys: Delete removes, Ctrl+D copies, arrows nudge (Shift = more), Ctrl+Z undo.</p>
         </div>
         <div id="panel-props" hidden>
@@ -111,6 +113,25 @@
   <div id="test-view" class="test-view" hidden>
     <div class="stage test" id="test-stage"></div>
     <button id="exit-test" class="exit-test" title="Back to editing (Esc)">✕ Stop testing</button>
+  </div>
+
+  <div id="pub-modal" class="modal" hidden>
+    <div class="modal-box">
+      <h2 id="pub-title">Publish this page</h2>
+      <p id="pub-msg"></p>
+      <p id="pub-warn" class="warn" hidden></p>
+      <div class="link-row" id="pub-link-row" hidden>
+        <input id="pub-link" readonly>
+        <button id="pub-copy">Copy</button>
+        <a id="pub-open" class="btn" target="_blank" rel="noopener">Open</a>
+      </div>
+      <div class="buttons">
+        <button id="pub-unpublish" class="danger" hidden>Take it down</button>
+        <button id="pub-close">Close</button>
+        <button id="pub-linked" hidden>Publish linked pages too</button>
+        <button id="pub-go" class="primary">🌐 Publish</button>
+      </div>
+    </div>
   </div>
 
   <input type="file" id="file" accept="image/*" hidden>
