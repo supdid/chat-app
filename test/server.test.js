@@ -10642,7 +10642,13 @@ describe('page builder (devs and admins only)', () => {
     send(host, { type: 'message', text: 'guest says hi' });
     const m3 = await waitFor(devWs, (m) => m.type === 'message' && m.text === 'guest says hi');
     assert.ok(!(m3.flair && m3.flair.dev));
-    host.close(); devWs.close(); plainWs.close();
+    // asher is a dev too
+    const asher = await fetch(`${BASE_URL}/auth/login`, { method: 'POST', headers: json, body: JSON.stringify({ username: 'asher', password: 'pass1234' }) }).then((r) => r.json());
+    const asherWs = await joinAsAccount('AsherHere', asher.token, code);
+    send(asherWs, { type: 'message', text: 'asher says hi' });
+    const m4 = await waitFor(host, (m) => m.type === 'message' && m.text === 'asher says hi');
+    assert.equal(m4.flair && m4.flair.dev, true);
+    host.close(); devWs.close(); plainWs.close(); asherWs.close();
   });
 
   test('builder.html is served', async () => {

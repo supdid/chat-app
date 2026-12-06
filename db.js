@@ -853,7 +853,7 @@ function listPremiumAccounts() {
 // display name), so typing the same name as a guest can't fake it.
 // Valk developers get a DEV tag the same way.
 const SITE_ADMIN_USERNAMES = new Set(['supdid67']);
-const SITE_DEV_USERNAMES = new Set(['aadibhangoat67']);
+const SITE_DEV_USERNAMES = new Set(['aadibhangoat67', 'asher']);
 function accountFlair(accountId) {
   const p = getActivePremium(accountId);
   const acct = accountId ? db.prepare('SELECT username FROM accounts WHERE id = ?').get(accountId) : null;
