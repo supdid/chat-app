@@ -984,13 +984,26 @@ function updateWorldwideVisibility() {
   headerWorldwideEl.classList.toggle('hidden', !hasWorldwideCount || !inChat);
 }
 
+// The same random id in every tab of this browser, so the server knows several tabs under one
+// name are one person (they can all be open in the same room at once) and not someone else.
+function valkDeviceId() {
+  try {
+    let id = localStorage.getItem('valk-device-id');
+    if (!id || !/^[\w-]{8,64}$/.test(id)) {
+      id = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
+      localStorage.setItem('valk-device-id', id);
+    }
+    return id;
+  } catch { return undefined; }
+}
+
 function connect() {
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(`${protocol}//${location.host}`);
 
   ws.addEventListener('open', () => {
     if (myUsername) {
-      ws.send(JSON.stringify({ type: 'join-server', username: myUsername, accountToken: accountToken || undefined, guestPass: guestPass || undefined }));
+      ws.send(JSON.stringify({ type: 'join-server', username: myUsername, accountToken: accountToken || undefined, guestPass: guestPass || undefined, deviceId: valkDeviceId() }));
     }
   });
 
@@ -3329,6 +3342,7 @@ function renderPinnedBanner() {
 
 // --- Typing indicator ---
 function showTyping(name) {
+  if (myProfile && name === myProfile.name) return; // (yourself, typing in another tab)
   if (typingTimers.has(name)) clearTimeout(typingTimers.get(name));
   typingTimers.set(
     name,
@@ -4071,7 +4085,7 @@ async function finishAccountSignIn(data) {
   // join-server — without this, ws.accountId on the server stays unset until the next
   // reconnect, and friend-DM push subscribing below would have nothing to attach to.
   if (ws && ws.readyState === WebSocket.OPEN && myProfile) {
-    ws.send(JSON.stringify({ type: 'join-server', username: myProfile.name, accountToken, guestPass: guestPass || undefined }));
+    ws.send(JSON.stringify({ type: 'join-server', username: myProfile.name, accountToken, guestPass: guestPass || undefined, deviceId: valkDeviceId() }));
   }
   subscribeToPush();
   await pushLocalRecentRoomsToAccount();
@@ -6830,7 +6844,7 @@ loginForm.addEventListener('submit', (e) => {
   loginErrorEl.classList.add('hidden');
   setLoginPending(true);
   if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: 'join-server', username: myUsername, accountToken: accountToken || undefined, guestPass: guestPass || undefined }));
+    ws.send(JSON.stringify({ type: 'join-server', username: myUsername, accountToken: accountToken || undefined, guestPass: guestPass || undefined, deviceId: valkDeviceId() }));
   }
   armLoginTimeout();
 });

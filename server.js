@@ -5044,6 +5044,17 @@ function broadcastRoom(code, data, exclude) {
   }
 }
 
+// Two connections that are the same person: the same signed-in account, or the same browser.
+// They may share a name in one room (several valk.chat tabs open at once).
+function sameOwner(a, b) {
+  if (!a || !b) return false;
+  if (a.accountId || b.accountId) return !!a.accountId && a.accountId === b.accountId;
+  return !!a.deviceId && a.deviceId === b.deviceId;
+}
+// Is anyone besides `ws` still in this room under ws's name (e.g. their other tab)?
+function nameStillInRoom(room, ws) {
+  return !!room && [...room.clients].some((c) => c !== ws && c.profile && ws.profile && c.profile.name === ws.profile.name);
+}
 function roomUsers(code) {
   const room = rooms.get(code);
   if (!room) return [];
@@ -5054,16 +5065,25 @@ function roomUsers(code) {
   // muted (not even freshly after clicking mute-user, and definitely not after a page refresh
   // mid-session), so the mute button had no toggle-back path and hosts had no way to undo a mute
   // from the UI at all.
-  return [...room.clients].map((c) => ({
-    name: c.profile.name,
-    avatarUrl: c.profile.avatarUrl,
-    status: c.profile.status,
-    muted: !!(room.muted && room.muted.has(c.profile.name)),
-    flair: flairForWs(c),
-    cohost: !!(c.accountId && cohostIds.has(c.accountId)),
-    host: isRoomHost(dbRoomForFlags, c),
-    away: !!c.profile.away,
-  }));
+  // One entry per name: someone with three tabs open is still one person in the list
+  // (and only "away" if every one of their tabs is).
+  const byName = new Map();
+  for (const c of room.clients) {
+    if (!c.profile) continue;
+    const had = byName.get(c.profile.name);
+    if (had) { had.away = had.away && !!c.profile.away; continue; }
+    byName.set(c.profile.name, {
+      name: c.profile.name,
+      avatarUrl: c.profile.avatarUrl,
+      status: c.profile.status,
+      muted: !!(room.muted && room.muted.has(c.profile.name)),
+      flair: flairForWs(c),
+      cohost: !!(c.accountId && cohostIds.has(c.accountId)),
+      host: isRoomHost(dbRoomForFlags, c),
+      away: !!c.profile.away,
+    });
+  }
+  return [...byName.values()];
 }
 
 // ---- "Who's in a minigame right now" activity, shown as a badge in the chat menu's
@@ -5170,7 +5190,7 @@ function leaveRoom(ws, announce = true) {
     room.clients.delete(ws);
     if (ws.watching) { const wid = ws.watching; ws.watching = null; broadcastWatch(code, wid); }
     if (announce) {
-      broadcastRoom(code, { type: 'system', text: `${ws.profile.name} left the room`, at: Date.now(), presence: true });
+      if (!nameStillInRoom(room, ws)) broadcastRoom(code, { type: 'system', text: `${ws.profile.name} left the room`, at: Date.now(), presence: true });
       broadcastRoom(code, { type: 'presence', users: roomUsers(code) });
     }
   }
@@ -8778,6 +8798,9 @@ wss.on('connection', (ws, req) => {
         else accountTokenInvalid = true;
       }
       ws.guestPass = msg.guestPass && db.getGuestPass(String(msg.guestPass)) ? String(msg.guestPass).slice(0, 100) : null;
+      // A random id the browser keeps (shared by all its tabs): lets one person have many tabs in
+      // the same room under one name (see sameOwner) instead of each new tab kicking the last.
+      if (typeof msg.deviceId === 'string' && /^[\w-]{8,64}$/.test(msg.deviceId)) ws.deviceId = msg.deviceId;
       send(ws, { type: 'joined-server', profile: ws.profile, accountTokenInvalid });
       broadcastWorldwideCount();
       return;
@@ -12485,12 +12508,15 @@ wss.on('connection', (ws, req) => {
       // its way out. So the newest connection always wins: evict whichever old same-named
       // socket is here (closing it too, in case it's a real still-live second tab, so that tab
       // visibly disconnects rather than silently losing room updates) and let this join proceed.
+      // Your own other tabs (same account, or same browser) stay in the room alongside this one.
+      // A *different* person's connection under this name is replaced by this one (newest wins).
       let tookOverSeat = false;
       for (const c of [...room.clients]) {
         if (c !== ws && c.profile && c.profile.name === ws.profile.name) {
+          tookOverSeat = true;
+          if (sameOwner(c, ws)) continue;
           leaveRoom(c, false);
           try { c.close(4000, 'Reconnected from another tab'); } catch {}
-          tookOverSeat = true;
         }
       }
       room.clients.add(ws);
@@ -12635,7 +12661,7 @@ wss.on('connection', (ws, req) => {
         const room = rooms.get(ws.room);
         if (room) {
           for (const c of room.clients) {
-            if (c !== ws && c.profile && c.profile.name === newName) {
+            if (c !== ws && c.profile && c.profile.name === newName && !sameOwner(c, ws)) {
               send(ws, { type: 'error', message: 'Someone else in this room already has that name' });
               return;
             }
@@ -13813,12 +13839,14 @@ wss.on('connection', (ws, req) => {
         send(ws, { type: 'error', message: 'You are already on a private call' });
         return;
       }
-      const targetClient = [...room.clients].find((c) => c.profile && c.profile.name === toName);
+      // (Someone with several tabs open: ring the one they used last; busy if any tab is on a call.)
+      const targetTabs = [...room.clients].filter((c) => c.profile && c.profile.name === toName);
+      const targetClient = targetTabs.sort((a, b) => (b.roomActiveAt || 0) - (a.roomActiveAt || 0))[0];
       if (!targetClient) {
         send(ws, { type: 'error', message: `${toName} is not currently in this room` });
         return;
       }
-      if (privateCallByWs.has(targetClient)) {
+      if (targetTabs.some((c) => privateCallByWs.has(c))) {
         send(ws, { type: 'error', message: `${toName} is already on a call` });
         return;
       }
@@ -13925,8 +13953,11 @@ wss.on('connection', (ws, req) => {
       };
       db.insertDm(entry);
       const payload = { type: 'dm', id: entry.id, fromName: entry.fromName, toName: entry.toName, text: entry.text, at: entry.at };
+      // every tab of the sender and of the receiver
       send(ws, payload);
-      send(targetClient, payload);
+      for (const c of room.clients) {
+        if (c !== ws && c.profile && (c.profile.name === toName || c.profile.name === ws.profile.name)) send(c, payload);
+      }
       return;
     }
 

@@ -10657,6 +10657,72 @@ describe('page builder (devs and admins only)', () => {
   });
 });
 
+describe('many valk.chat tabs open at once', () => {
+  async function tab(username, code, extra = {}) {
+    const ws = await connectWs();
+    send(ws, { type: 'join-server', username, ...extra });
+    await waitFor(ws, (m) => m.type === 'joined-server');
+    send(ws, { type: 'join-room', code });
+    await waitFor(ws, (m) => m.type === 'joined-room');
+    return ws;
+  }
+  test('tabs from the same browser all stay in the room as one person; "left" only when the last one closes', async () => {
+    const { ws: host, code } = await joinRoom('ManyTabsHost');
+    const seen = [];
+    host.on('message', (d) => { const m = JSON.parse(d); if (m.type === 'system') seen.push(m.text); });
+    const deviceId = 'browser-abc-12345';
+    const t1 = await tab('Tabby', code, { deviceId });
+    let t1Closed = false;
+    t1.on('close', () => { t1Closed = true; });
+    const t2 = await tab('Tabby', code, { deviceId });
+    const t3 = await tab('Tabby', code, { deviceId });
+    await sleep(200);
+    assert.equal(t1Closed, false, 'opening another tab must not kick the first');
+    assert.equal(seen.filter((t) => t === 'Tabby joined the room').length, 1, JSON.stringify(seen));
+    // every tab gets room messages
+    const got = Promise.all([t1, t2, t3].map((w) => waitFor(w, (m) => m.type === 'message' && m.text === 'hello all tabs')));
+    send(host, { type: 'message', text: 'hello all tabs' });
+    await got;
+    // a DM to Tabby reaches every tab
+    const dms = Promise.all([t1, t2, t3].map((w) => waitFor(w, (m) => m.type === 'dm' && m.text === 'psst')));
+    send(host, { type: 'send-dm', toName: 'Tabby', text: 'psst' });
+    await dms;
+    // closing tabs: no "left" until the last
+    t1.close(); t2.close();
+    await sleep(250);
+    assert.ok(!seen.includes('Tabby left the room'), JSON.stringify(seen));
+    const left = waitFor(host, (m) => m.type === 'system' && m.text === 'Tabby left the room');
+    t3.close();
+    await left;
+    host.close();
+  });
+
+  test('the online list shows a person once however many tabs they have', async () => {
+    const { ws: host, code } = await joinRoom('ListTabsHost');
+    const deviceId = 'browser-list-12345';
+    const a = await tab('ListTabby', code, { deviceId });
+    await sleep(150);
+    const afterB = waitFor(host, (m) => m.type === 'presence');
+    const b = await tab('ListTabby', code, { deviceId });
+    const { users } = await afterB;
+    assert.equal(users.filter((u) => u.name === 'ListTabby').length, 1, JSON.stringify(users.map((u) => u.name)));
+    a.close(); b.close(); host.close();
+  });
+
+  test('two tabs of the same signed-in account both stay', async () => {
+    const r = await fetch(`${BASE_URL}/auth/signup`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'TabAcct', password: 'pass1234', email: 'tabacct@test.com' }) }).then((x) => x.json());
+    const { ws: host, code } = await joinRoom('AcctTabsHost');
+    const a = await tab('TabAcct', code, { accountToken: r.token });
+    let aClosed = false;
+    a.on('close', () => { aClosed = true; });
+    const b = await tab('TabAcct', code, { accountToken: r.token });
+    await sleep(200);
+    assert.equal(aClosed, false);
+    a.close(); b.close(); host.close();
+  });
+});
+
 describe('same name open in two tabs/devices', () => {
   test('the newer tab takes the seat with close code 4000 and nobody sees a fresh "joined the room"', async () => {
     const { ws: host, code } = await joinRoom('TwoTabHost');
