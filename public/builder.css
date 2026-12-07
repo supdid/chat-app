@@ -94,3 +94,6 @@ body.viewer .el.nav:focus-visible { outline: 3px solid #7a62ff; }
 .page-list li a { display: block; padding: 12px 14px; margin-bottom: 8px; background: #12121b; border: 1px solid #2a2a3c; border-radius: 10px; color: #e8e8f0; text-decoration: none; }
 .page-list li a:hover { background: #1d1d2a; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #1d1d2a; border: 1px solid #33334a; padding: 8px 14px; border-radius: 8px; z-index: 30000; }
+
+/* 🕒 Clock GUI (builder-clock.js): digits keep the same width so the time doesn't wobble as it ticks */
+.el.clock .clock-text { white-space: pre-line; font-variant-numeric: tabular-nums; font-weight: 700; pointer-events: none; }

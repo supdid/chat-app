@@ -34,6 +34,7 @@
         <button id="add-image" title="A frame filled with a picture">🖼 Image</button>
         <button id="add-nav" title="A button that moves to another page">➜ Move to page</button>
         <button id="add-text" title="A see-through frame with words in it">T Text</button>
+        <button id="add-clock" title="Shows the exact time, ticking every second">🕒 Clock</button>
       </div>
       <div class="group">
         <span class="label">Page background</span>
@@ -57,7 +58,7 @@
       <aside class="panel" id="panel">
         <div id="panel-empty" class="panel-empty">
           <h3>Nothing selected</h3>
-          <p>Use <b>Insert</b> to add a frame, a picture or a <b>Move to page</b> button. Click one to change it,
+          <p>Use <b>Insert</b> to add a frame, a picture, a <b>Move to page</b> button or a <b>🕒 Clock</b>. Click one to change it,
             drag it to move it, and drag its corners to resize it.</p>
           <p>Press <b>▶ Test</b> to try the page: all the editing outlines disappear and the
             <b>Move to page</b> buttons work.</p>
@@ -76,7 +77,14 @@
           <label>Picture fit
             <select id="p-fit"><option value="cover">Fill (crop)</option><option value="contain">Fit whole picture</option></select>
           </label>
-          <label>Text <textarea id="p-text" rows="2" maxlength="500"></textarea></label>
+          <div id="clock-props" hidden>
+            <label>Clock style
+              <select id="p-clock-format"><option value="12">12-hour (3:45 PM)</option><option value="24">24-hour (15:45)</option></select>
+            </label>
+            <label class="check"><input type="checkbox" id="p-clock-seconds"> Show seconds</label>
+            <label class="check"><input type="checkbox" id="p-clock-date"> Show the date too</label>
+          </div>
+          <label><span id="p-text-label">Text</span> <textarea id="p-text" rows="2" maxlength="500"></textarea></label>
           <div class="row">
             <label>Text colour <input type="color" id="p-text-color"></label>
             <label>Size <input type="number" id="p-font" min="6" max="160"></label>
@@ -135,6 +143,7 @@
   </div>
 
   <input type="file" id="file" accept="image/*" hidden>
+  <script src="/builder-clock.js"></script>
   <script src="/builder.js"></script>
 </body>
 </html>

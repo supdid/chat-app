@@ -10651,6 +10651,23 @@ describe('page builder (devs and admins only)', () => {
     host.close(); devWs.close(); plainWs.close(); asherWs.close();
   });
 
+  test('a Clock GUI keeps its settings; junk settings fall back to a 12-hour clock with seconds', async () => {
+    const key = keyNow();
+    const pg = await fetch(`${BASE_URL}/api/builder/pages`, { method: 'POST', headers: auth(key), body: JSON.stringify({ name: 'Clock page' }) }).then((r) => r.json());
+    const data = { elements: [
+      { id: 'c1', type: 'clock', x: 10, y: 10, w: 30, h: 14, clockFormat: '24', clockSeconds: false, clockDate: true, text: 'Time now' },
+      { id: 'c2', type: 'clock', x: 10, y: 40, w: 30, h: 14, clockFormat: '<script>', clockSeconds: 'yes', clockDate: 0 },
+    ] };
+    assert.equal((await fetch(`${BASE_URL}/api/builder/pages/${pg.id}`, { method: 'PUT', headers: auth(key), body: JSON.stringify({ name: 'Clock page', data }) })).status, 200);
+    const got = await fetch(`${BASE_URL}/api/builder/pages/${pg.id}`, { headers: auth(key) }).then((r) => r.json());
+    const [c1, c2] = got.data.elements;
+    assert.deepEqual([c1.type, c1.clockFormat, c1.clockSeconds, c1.clockDate, c1.text], ['clock', '24', false, true, 'Time now']);
+    assert.deepEqual([c2.type, c2.clockFormat, c2.clockSeconds, c2.clockDate], ['clock', '12', true, false]);
+    // published pages load the clock script
+    assert.match(await fetch(`${BASE_URL}/p/${pg.id}`).then((r) => r.text()), /builder-clock\.js/);
+    assert.match(await fetch(`${BASE_URL}/builder.html`).then((r) => r.text()), /builder-clock\.js/);
+  });
+
   test('builder.html is served', async () => {
     const html = await fetch(`${BASE_URL}/builder.html`).then((r) => r.text());
     assert.match(html, /Page Builder/);

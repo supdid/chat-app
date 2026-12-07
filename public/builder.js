@@ -152,7 +152,8 @@
         color: e.textColor,
         fontSize: `${e.fontSize * scale}px`,
       });
-      d.textContent = e.text || '';
+      if (e.type === 'clock' && window.ValkClock) window.ValkClock.setUp(d, e);
+      else d.textContent = e.text || '';
       if (editing && e.type === 'nav') {
         const tag = document.createElement('span');
         tag.className = 'tag';
@@ -205,6 +206,8 @@
   }
   $('add-frame').onclick = () => insert({});
   $('add-text').onclick = () => insert({ w: 40, h: 12, opacity: 0, text: 'Your text here', fontSize: 40 });
+  $('add-clock').onclick = () => insert({ type: 'clock', x: 35, y: 8, w: 30, h: 14, color: '#000000', opacity: 0.45, radius: 12,
+    fontSize: 48, clockFormat: '12', clockSeconds: true, clockDate: false });
   $('add-nav').onclick = () => {
     const other = pages.find((p) => p.id !== page.id);
     insert({ type: 'nav', x: 70, y: 80, w: 24, h: 11, color: '#5b3df5', radius: 18, text: 'Next page ➜', fontSize: 30,
@@ -263,7 +266,14 @@
     $('panel-empty').hidden = !!e;
     $('panel-props').hidden = !e;
     if (!e) return;
-    $('prop-title').textContent = e.type === 'nav' ? '➜ Move to page button' : (e.image ? '🖼 Picture frame' : '▭ Frame');
+    $('prop-title').textContent = e.type === 'nav' ? '➜ Move to page button' : e.type === 'clock' ? '🕒 Clock' : (e.image ? '🖼 Picture frame' : '▭ Frame');
+    $('p-text-label').textContent = e.type === 'clock' ? 'Words above the time (optional)' : 'Text';
+    $('clock-props').hidden = e.type !== 'clock';
+    if (e.type === 'clock') {
+      $('p-clock-format').value = e.clockFormat === '24' ? '24' : '12';
+      $('p-clock-seconds').checked = e.clockSeconds !== false;
+      $('p-clock-date').checked = !!e.clockDate;
+    }
     $('p-color').value = e.color;
     $('p-opacity').value = e.opacity;
     $('p-radius').value = e.radius;
@@ -303,6 +313,9 @@
   bindProp('p-radius', 'radius', (i) => Number(i.value), true);
   bindProp('p-fit', 'imageFit', (i) => i.value);
   bindProp('p-text', 'text', (i) => i.value, true);
+  bindProp('p-clock-format', 'clockFormat', (i) => i.value);
+  bindProp('p-clock-seconds', 'clockSeconds', (i) => i.checked);
+  bindProp('p-clock-date', 'clockDate', (i) => i.checked);
   bindProp('p-text-color', 'textColor', (i) => i.value, true);
   bindProp('p-font', 'fontSize', (i) => Math.max(6, Math.min(160, Number(i.value) || 20)), true);
   bindProp('p-hidden', 'hidden', (i) => i.checked);

@@ -1373,7 +1373,7 @@ function requireBuilder(req, res, next) {
   req.builderUser = who;
   next();
 }
-const BUILDER_TYPES = new Set(['frame', 'nav']);
+const BUILDER_TYPES = new Set(['frame', 'nav', 'clock']);
 const isHex = (c) => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c);
 const num = (v, lo, hi, d) => {
   const n = Number(v);
@@ -1407,6 +1407,10 @@ function cleanBuilderPage(data) {
       fontSize: num(e.fontSize, 6, 160, 20),
       target: typeof e.target === 'string' ? e.target.replace(/[^\w-]/g, '').slice(0, 40) : '',
       hidden: !!e.hidden,
+      // clock: shows the live time (12/24 hour, optional seconds and date), in the visitor's time zone
+      clockFormat: e.clockFormat === '24' ? '24' : '12',
+      clockSeconds: e.clockSeconds !== false,
+      clockDate: !!e.clockDate,
     });
   }
   return out;

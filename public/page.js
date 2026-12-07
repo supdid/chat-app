@@ -34,7 +34,8 @@
         color: e.textColor,
         fontSize: `${e.fontSize * scale}px`,
       });
-      d.textContent = e.text || ''; // never HTML
+      if (e.type === 'clock' && window.ValkClock) window.ValkClock.setUp(d, e);
+      else d.textContent = e.text || ''; // never HTML
       if (e.type === 'nav') { d.setAttribute('role', 'link'); d.tabIndex = 0; if (e.text) d.setAttribute('aria-label', e.text); }
       stage.appendChild(d);
     }
