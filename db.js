@@ -851,15 +851,28 @@ function listPremiumAccounts() {
 // What other people see next to a premium user's name. Kept tiny (it rides on every message).
 // The site owner's account gets an ADMIN tag on their avatar. Keyed by account (never by
 // display name), so typing the same name as a guest can't fake it.
-// Valk developers get a DEV tag the same way.
+// Valk developers get a DEV tag the same way, plus the Page Builder and Fight for Glory hacks.
+// The developer list lives in the site_devs table, so `node set-dev.js add <username>` (the
+// `supdid67` command on the owner's computer runs it on the server) changes it instantly.
 const SITE_ADMIN_USERNAMES = new Set(['supdid67']);
-const SITE_DEV_USERNAMES = new Set(['aadibhangoat67', 'asher']);
+const STARTING_DEVS = ['asher', 'aadibhangoat67'];   // put in the table once, the first time it's made
+{
+  const existed = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'site_devs'").get();
+  db.exec('CREATE TABLE IF NOT EXISTS site_devs (username TEXT PRIMARY KEY COLLATE NOCASE, added_at INTEGER NOT NULL)');
+  if (!existed) for (const u of STARTING_DEVS) db.prepare('INSERT OR IGNORE INTO site_devs (username, added_at) VALUES (?, ?)').run(u, Date.now());
+}
+function isSiteAdmin(username) { return SITE_ADMIN_USERNAMES.has(String(username || '').toLowerCase()); }
+function isSiteDev(username) {
+  return !!username && !!db.prepare('SELECT 1 FROM site_devs WHERE username = ?').get(String(username));
+}
+// Owner or developer: allowed into the dev-only tools.
+function hasDevPowers(username) { return isSiteAdmin(username) || isSiteDev(username); }
 function accountFlair(accountId) {
   const p = getActivePremium(accountId);
   const acct = accountId ? db.prepare('SELECT username FROM accounts WHERE id = ?').get(accountId) : null;
   const uname = acct ? String(acct.username).toLowerCase() : '';
   const admin = !!(acct && SITE_ADMIN_USERNAMES.has(uname));
-  const dev = !admin && !!(acct && SITE_DEV_USERNAMES.has(uname));
+  const dev = !admin && !!(acct && isSiteDev(acct.username));
   if (!p && !admin && !dev) return null;
   const out = p ? { tier: p.tier, nameColor: p.nameColor, bubble: p.bubble } : { tier: null, nameColor: null, bubble: null };
   if (admin) out.admin = true;
@@ -3550,6 +3563,9 @@ function deleteBuilderPage(id) {
 }
 
 module.exports = {
+  isSiteAdmin,
+  isSiteDev,
+  hasDevPowers,
   getRobux,
   claimDailyRobux,
   earnChatRobux,

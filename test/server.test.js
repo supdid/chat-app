@@ -10668,6 +10668,30 @@ describe('page builder (devs and admins only)', () => {
     assert.match(await fetch(`${BASE_URL}/builder.html`).then((r) => r.text()), /builder-clock\.js/);
   });
 
+  test('set-dev.js (the `supdid67` terminal command) gives and takes developer powers instantly', async () => {
+    const { execFileSync } = require('child_process');
+    fs.copyFileSync(path.join(__dirname, '..', 'set-dev.js'), path.join(server.dir, 'set-dev.js'));
+    const setDev = (...args) => execFileSync(process.execPath, ['set-dev.js', ...args], { cwd: server.dir, encoding: 'utf8' });
+    const token = await signup('NewDevPal');
+    const allowed = async () => (await fetch(`${BASE_URL}/api/builder/me`, { headers: auth(token) }).then((r) => r.json())).allowed;
+    assert.equal(await allowed(), false);
+    assert.match(setDev('list'), /asher/i, 'the starting developers are on the list');
+    assert.match(setDev('add', 'newdevpal'), /NewDevPal now has developer powers/);
+    assert.equal(await allowed(), true, 'works straight away, no restart');
+    // their messages carry the DEV tag
+    const { ws: host, code } = await joinRoom('DevPalHost');
+    const palWs = await joinAsAccount('NewDevPal', token, code);
+    send(palWs, { type: 'message', text: 'new dev here' });
+    const m = await waitFor(host, (x) => x.type === 'message' && x.text === 'new dev here');
+    assert.equal(m.flair && m.flair.dev, true);
+    assert.match(setDev('add', 'NewDevPal'), /already has developer powers/);
+    assert.match(setDev('remove', 'NewDevPal'), /no longer has developer powers/);
+    assert.equal(await allowed(), false);
+    // junk names are refused (nothing odd reaches the database)
+    assert.throws(() => setDev('add', "x'; DROP TABLE accounts;--"));
+    host.close(); palWs.close();
+  });
+
   test('builder.html is served', async () => {
     const html = await fetch(`${BASE_URL}/builder.html`).then((r) => r.text());
     assert.match(html, /Page Builder/);

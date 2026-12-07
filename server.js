@@ -1355,7 +1355,7 @@ function getAccountFromReq(req) {
 
 // ---- Page Builder (builder.html): only devs and admins ----
 // Allowed: the admin key (the same Bearer key admin.html uses), or a signed-in account on this list.
-const BUILDER_ADMINS = new Set(['supdid67', 'asher', 'aadibhangoat67']);
+// (the owner + everyone on the developer list: db.hasDevPowers — see set-dev.js / the `supdid67` command)
 function builderUser(req) {
   const header = req.get('authorization') || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
@@ -1364,7 +1364,7 @@ function builderUser(req) {
   const keyBuf = Buffer.from(adminKey);
   if (tokenBuf.length === keyBuf.length && crypto.timingSafeEqual(tokenBuf, keyBuf)) return 'admin';
   const account = db.getSessionAccount(token);
-  if (account && BUILDER_ADMINS.has(String(account.username).toLowerCase())) return account.username;
+  if (account && db.hasDevPowers(account.username)) return account.username;
   return null;
 }
 function requireBuilder(req, res, next) {
@@ -4465,10 +4465,10 @@ const BB_RESPAWN_GRACE_MS = Number(process.env.BB_RESPAWN_GRACE_MS ?? 500);
 // it. The client-only hacks (no clip, fly, speed, etc.) can't be server-enforced in a game that
 // already trusts reported positions, but the ones that touch OTHER players (god mode, one-hit
 // kills, rapid fire, infinite range) are applied here, so they only ever work for these accounts.
-const BB_HACK_ADMINS = new Set(['supdid67', 'asher', 'aadibhangoat67']);
+// Fight for Glory admin hacks: the owner + the developer list (db.hasDevPowers).
 const BB_SERVER_HACKS = ['god', 'onehit', 'rapid', 'infrange'];
 function isBbHackAdmin(account) {
-  return !!(account && BB_HACK_ADMINS.has(String(account.username).toLowerCase()));
+  return !!(account && db.hasDevPowers(account.username));
 }
 function bbHasHacks(p) {
   return !!(p && p.hacks && BB_SERVER_HACKS.some((k) => p.hacks[k]));
@@ -10028,7 +10028,7 @@ wss.on('connection', (ws, req) => {
       if (isWsMsgRateLimited(ws)) return;
       const room = rooms.get(ws.bbRoom);
       const p = room && room.bb && room.bb.players.get(ws);
-      if (!p || !p.admin) return; // silently ignored for everyone who isn't on BB_HACK_ADMINS
+      if (!p || !p.admin) return; // silently ignored for everyone without dev powers (db.hasDevPowers)
       const src = msg.hacks && typeof msg.hacks === 'object' ? msg.hacks : {};
       p.hacks = {};
       for (const k of BB_SERVER_HACKS) p.hacks[k] = !!src[k];

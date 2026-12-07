@@ -1,6 +1,6 @@
 // Fight for Glory — Admin Hacks panel.
-// Only shows up for accounts the server says are admins (BB_HACK_ADMINS in server.js: supdid67, asher
-// and aadibhangoat67). Loaded after blockbattle.js as a classic script, so it shares that file's top-level
+// Only shows up for accounts the server says are admins (the owner + the developer list: db.hasDevPowers,
+// changed with the `supdid67` command). Loaded after blockbattle.js as a classic script, so it shares that file's top-level
 // variables (bbHacks, player, coins, ownedSkins, ...) directly.
 // Open/close with the ` (backtick) key or the 🛠️ button. Hacks never count toward leaderboards.
 (function () {
