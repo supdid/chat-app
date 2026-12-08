@@ -849,12 +849,12 @@ function listPremiumAccounts() {
 }
 
 // What other people see next to a premium user's name. Kept tiny (it rides on every message).
-// The site owner's account gets an ADMIN tag on their avatar. Keyed by account (never by
+// The site owner's (and asher's) accounts get an ADMIN tag on their avatar. Keyed by account (never by
 // display name), so typing the same name as a guest can't fake it.
 // Valk developers get a DEV tag the same way, plus the Page Builder and Fight for Glory hacks.
 // The developer list lives in the site_devs table, so `node set-dev.js add <username>` (the
 // `supdid67` command on the owner's computer runs it on the server) changes it instantly.
-const SITE_ADMIN_USERNAMES = new Set(['supdid67']);
+const SITE_ADMIN_USERNAMES = new Set(['supdid67', 'asher']);   // ADMIN tag + owner powers
 const STARTING_DEVS = ['asher', 'aadibhangoat67'];   // put in the table once, the first time it's made
 {
   const existed = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'site_devs'").get();
@@ -865,6 +865,16 @@ function isSiteAdmin(username) { return SITE_ADMIN_USERNAMES.has(String(username
 function isSiteDev(username) {
   return !!username && !!db.prepare('SELECT 1 FROM site_devs WHERE username = ?').get(String(username));
 }
+// 🚫 Site-wide account bans (admins type /ban <username> in chat). A banned account can't sign in,
+// its sessions are wiped, and getSessionAccount treats any token it still has as signed out.
+db.exec('CREATE TABLE IF NOT EXISTS site_bans (account_id TEXT PRIMARY KEY, username TEXT NOT NULL, banned_by TEXT, created_at INTEGER NOT NULL)');
+function banAccount(accountId, username, bannedBy) {
+  db.prepare('INSERT OR REPLACE INTO site_bans (account_id, username, banned_by, created_at) VALUES (?, ?, ?, ?)').run(accountId, username, bannedBy || null, Date.now());
+  db.prepare('DELETE FROM sessions WHERE account_id = ?').run(accountId);
+}
+function unbanAccount(accountId) { return db.prepare('DELETE FROM site_bans WHERE account_id = ?').run(accountId).changes > 0; }
+function isAccountBanned(accountId) { return !!accountId && !!db.prepare('SELECT 1 FROM site_bans WHERE account_id = ?').get(accountId); }
+function listAccountBans() { return db.prepare('SELECT * FROM site_bans ORDER BY created_at DESC').all(); }
 // Owner or developer: allowed into the dev-only tools.
 function hasDevPowers(username) { return isSiteAdmin(username) || isSiteDev(username); }
 function accountFlair(accountId) {
@@ -2348,6 +2358,7 @@ function getSessionAccount(token) {
       `SELECT a.* FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token = ?`
     )
     .get(token);
+  if (row && isAccountBanned(row.id)) return null;
   if (row) db.prepare('UPDATE sessions SET last_seen_at = ? WHERE token = ?').run(Date.now(), token);
   return row || null;
 }
@@ -3564,6 +3575,10 @@ function deleteBuilderPage(id) {
 
 module.exports = {
   isSiteAdmin,
+  banAccount,
+  unbanAccount,
+  isAccountBanned,
+  listAccountBans,
   isSiteDev,
   hasDevPowers,
   getRobux,

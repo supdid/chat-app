@@ -10642,12 +10642,13 @@ describe('page builder (devs and admins only)', () => {
     send(host, { type: 'message', text: 'guest says hi' });
     const m3 = await waitFor(devWs, (m) => m.type === 'message' && m.text === 'guest says hi');
     assert.ok(!(m3.flair && m3.flair.dev));
-    // asher is a dev too
+    // asher is an admin (ADMIN tag, not DEV)
     const asher = await fetch(`${BASE_URL}/auth/login`, { method: 'POST', headers: json, body: JSON.stringify({ username: 'asher', password: 'pass1234' }) }).then((r) => r.json());
     const asherWs = await joinAsAccount('AsherHere', asher.token, code);
     send(asherWs, { type: 'message', text: 'asher says hi' });
     const m4 = await waitFor(host, (m) => m.type === 'message' && m.text === 'asher says hi');
-    assert.equal(m4.flair && m4.flair.dev, true);
+    assert.equal(m4.flair && m4.flair.admin, true);
+    assert.ok(!m4.flair.dev);
     host.close(); devWs.close(); plainWs.close(); asherWs.close();
   });
 
@@ -10690,6 +10691,43 @@ describe('page builder (devs and admins only)', () => {
     // junk names are refused (nothing odd reaches the database)
     assert.throws(() => setDev('add', "x'; DROP TABLE accounts;--"));
     host.close(); palWs.close();
+  });
+
+  test('/ban: only admins can ban; a banned account is kicked, signed out and can\'t sign in; /unban lets it back', async () => {
+    const login = (u) => fetch(`${BASE_URL}/auth/login`, { method: 'POST', headers: json, body: JSON.stringify({ username: u, password: 'pass1234' }) });
+    const admin = await login('asher').then((r) => r.json());
+    const victimToken = await signup('BanMePlease');
+    const nobodyToken = await signup('NotAnAdmin');
+    const { ws: host, code } = await joinRoom('BanRoomHost');
+    const adminWs = await joinAsAccount('AsherAdmin', admin.token, code);
+    const victimWs = await joinAsAccount('BanMePlease', victimToken, code);
+    const nobodyWs = await joinAsAccount('NotAnAdmin', nobodyToken, code);
+
+    send(nobodyWs, { type: 'message', text: '/ban BanMePlease' });
+    const no = await waitFor(nobodyWs, (m) => m.type === 'system' && /Only Valk admins/.test(m.text));
+    assert.ok(no.private);
+    send(adminWs, { type: 'message', text: '/ban asher' });
+    await waitFor(adminWs, (m) => m.type === 'system' && /can't ban yourself/.test(m.text));
+
+    const kicked = waitFor(victimWs, (m) => m.type === 'account-banned');
+    const closed = new Promise((resolve) => victimWs.on('close', (c) => resolve(c)));
+    const announced = waitFor(host, (m) => /banned the account BanMePlease/.test(m.text || ''));
+    send(adminWs, { type: 'message', text: '/ban @BanMePlease' });
+    await kicked;
+    assert.equal(await closed, 4001);
+    await announced;
+    assert.equal((await login('BanMePlease')).status, 403);
+    const again = await connectWs();
+    send(again, { type: 'join-server', username: 'BanMePlease', accountToken: victimToken });
+    const j = await waitFor(again, (m) => m.type === 'joined-server');
+    assert.equal(j.accountTokenInvalid, true, 'the old session no longer works');
+
+    send(adminWs, { type: 'message', text: '/bans' });
+    await waitFor(adminWs, (m) => m.type === 'system' && /BanMePlease/.test(m.text));
+    send(adminWs, { type: 'message', text: '/unban BanMePlease' });
+    await waitFor(adminWs, (m) => m.type === 'system' && /Unbanned BanMePlease/.test(m.text));
+    assert.equal((await login('BanMePlease')).status, 200);
+    host.close(); adminWs.close(); nobodyWs.close(); again.close();
   });
 
   test('builder.html is served', async () => {

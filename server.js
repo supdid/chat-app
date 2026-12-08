@@ -2316,6 +2316,7 @@ app.post('/auth/login', (req, res) => {
     if (username) recordUsernameFail(username);
     return res.status(401).json({ error: 'Wrong username or password' });
   }
+  if (db.isAccountBanned(account.id)) return res.status(403).json({ error: '🚫 This account has been banned from Valk.' });
   const token = crypto.randomUUID();
   db.createSession(token, account.id);
   res.json({ token, username: account.username });
@@ -2409,6 +2410,7 @@ app.post('/auth/google', async (req, res) => {
     }
   }
 
+  if (db.isAccountBanned(account.id)) return res.status(403).json({ error: '🚫 This account has been banned from Valk.' });
   const token = crypto.randomUUID();
   db.createSession(token, account.id);
   res.json({ token, username: account.username });
@@ -8418,7 +8420,38 @@ function robuxCommand(text, code, ws) {
   return { privateReply: `💸 You have ${fmtRobux(r.balance)}.\n${ready ? '🎁 Your daily Robux is ready — type /robux daily!' : '✅ Daily claimed.'} You also earn R$ 1 per message (up to ${db.ROBUX_CHAT_DAILY_CAP} a day).\nGive some away: /robux give @name 50 · Richest: /robux top\n${ROBUX_NOTE}` };
 }
 
+// 🚫 /ban <username> · /unban <username> · /bans — site admins only (db.isSiteAdmin). Bans the
+// whole ACCOUNT site-wide: signed out everywhere, kicked out of every room, can't sign back in.
+function banCommand(text, ws) {
+  const m = text.match(/^\/(ban|unban|bans)(?:\s+@?(\S{1,40}))?\s*$/i);
+  if (!m) return null;
+  const sub = m[1].toLowerCase();
+  const me = ws && ws.accountId ? db.getAccountById(ws.accountId) : null;
+  if (!me || !db.isSiteAdmin(me.username)) return { privateReply: '🚫 Only Valk admins can ban accounts.' };
+  if (sub === 'bans') {
+    const rows = db.listAccountBans();
+    return { privateReply: rows.length ? `🚫 Banned accounts (${rows.length}): ${rows.map((r) => r.username).join(', ')}\\nUnban with /unban name` : '🚫 Nobody is banned.' };
+  }
+  if (!m[2]) return { privateReply: `🚫 Usage: /${sub} username` };
+  const target = db.getAccountByUsername(m[2]);
+  if (!target) return { privateReply: `🚫 There's no account called “${m[2]}”.` };
+  if (sub === 'unban') {
+    return { privateReply: db.unbanAccount(target.id) ? `✅ Unbanned ${target.username}. They can sign in again.` : `${target.username} isn't banned.` };
+  }
+  if (target.id === me.id) return { privateReply: "🚫 You can't ban yourself 😄" };
+  if (db.isSiteAdmin(target.username)) return { privateReply: "🚫 You can't ban another admin." };
+  db.banAccount(target.id, target.username, me.username);
+  for (const client of wss.clients) {
+    if (client.accountId !== target.id) continue;
+    try { client.send(JSON.stringify({ type: 'account-banned', text: '🚫 Your Valk account was banned by an admin.' })); } catch {}
+    try { client.close(4001, 'Account banned'); } catch {}
+  }
+  return { kind: 'roll', text: `🔨 banned the account ${target.username} from Valk.` };
+}
+
 function resolveServerCommand(text, room = null, code = null, ws = null) {
+  const bc = banCommand(text, ws);
+  if (bc) return bc;
   const rc = robuxCommand(text, code, ws);
   if (rc) return rc;
   const sc = santaCommand(text, code, ws);

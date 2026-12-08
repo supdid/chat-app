@@ -1059,6 +1059,10 @@ function connect() {
 
 function handleServerMessage(data) {
   switch (data.type) {
+    // 🚫 An admin banned this account (/ban): sign out here; the server already wiped its sessions.
+    case 'account-banned':
+      if (accountToken) signOutAccount(data.text || '🚫 Your Valk account was banned.');
+      break;
     case 'joined-server':
       clearTimeout(loginTimeoutId);
       setLoginPending(false);
