@@ -1658,7 +1658,10 @@ app.get('/api/daily/answers', (req, res) => {
 });
 
 app.get('/api/bb/admin', (req, res) => {
-  res.json({ admin: isBbHackAdmin(getAccountFromReq(req)) });
+  const account = getAccountFromReq(req);
+  const admin = isBbHackAdmin(account);
+  // Aimbot + Auto Shoot are the owner's own (supdid67) — nobody else's panel shows them.
+  res.json({ admin, owner: admin && String(account.username).toLowerCase() === 'supdid67' });
 });
 
 app.get('/api/premium/promo', (req, res) => {
@@ -4476,7 +4479,8 @@ function bbHasHacks(p) {
   return !!(p && p.hacks && BB_SERVER_HACKS.some((k) => p.hacks[k]));
 }
 function bbShotDamage(me, target) {
-  if (target.hacks && target.hacks.god) return 0;
+  // God Mode blocks everyone's shots except the owner's (supdid67) — their hacks go straight through it.
+  if (target.hacks && target.hacks.god && !me.owner) return 0;
   if (me.hacks && me.hacks.onehit) return target.health;
   return BB_WEAPON.damage;
 }
@@ -9996,7 +10000,7 @@ wss.on('connection', (ws, req) => {
       // uses — not live-updated if it changes again mid-session.
       const winStreak = db.getBbWinStreak(name);
       const entry = {
-        id, name, level, skin, winStreak, admin: isBbHackAdmin(account), hacks: {}, x: 0, y: 0, z: 0, yaw: 0, health: BB_MAX_HEALTH, dueling: false, opponentId: null, duelId: null, lastShotAt: 0, respawnedAt: 0,
+        id, name, level, skin, winStreak, admin: isBbHackAdmin(account), owner: !!(account && String(account.username).toLowerCase() === 'supdid67'), hacks: {}, x: 0, y: 0, z: 0, yaw: 0, health: BB_MAX_HEALTH, dueling: false, opponentId: null, duelId: null, lastShotAt: 0, respawnedAt: 0,
         // x/y/z start at the spawn default, not "position unknown" — and that default happens to
         // sit within BB_PLATE_ENTER_MAX_DIST of the two central stations (st2/st3). Without this
         // flag, bb-plate-enter's own position check (below) could be satisfied by a client that

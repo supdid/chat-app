@@ -2069,7 +2069,7 @@ let dead = false;
 // Admin hacks (see bb-hacks.js — the panel only appears for server-approved admin accounts).
 // Plain flags read by the movement/fire/damage code below. bbHacksUsed latches on the first time
 // any hack is switched on, and from then on this page stops sending leaderboard scores.
-const bbHacks = { noclip: false, fly: false, god: false, infammo: false, onehit: false, rapid: false, speed: false, superjump: false, infrange: false };
+const bbHacks = { noclip: false, fly: false, god: false, infammo: false, onehit: false, rapid: false, speed: false, superjump: false, infrange: false, aimbot: false, autoshoot: false };
 let bbHacksUsed = false;
 let kills = 0;
 let killsAtRunStart = 0; // kills carry across deaths for the weapon ladder; the scoreboard counts per-run
@@ -6317,6 +6317,9 @@ function tick(now) {
       tracers.splice(i, 1);
     }
   }
+
+  // Owner-only Aimbot / Auto Shoot hacks (bb-hacks.js) steer yaw/pitch and pull the trigger here.
+  if (typeof bbHacksTick === 'function') bbHacksTick(now);
 
   // Automatics spray while the button is held. Excluded during a duel — `weapon` still refers to
   // whatever single-player ladder gun was last equipped (unrelated to the online duel, which

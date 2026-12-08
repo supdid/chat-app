@@ -15,6 +15,13 @@
     ['superjump', '🦘 Super Jump', 'Jump about 5x higher'],
     ['infrange', '🎯 Infinite Range', 'Online shots hit from any distance'],
   ];
+  // Only the owner's account (supdid67) gets these two — the server says so in /api/bb/admin.
+  const OWNER_HACKS = [
+    ['aimbot', '🎯 Aimbot', 'Your aim snaps to the nearest enemy\'s HEAD'],
+    ['autoshoot', '🔫 Auto Shoot', 'Fires by itself whenever your crosshair is on an enemy'],
+  ];
+  let isOwner = false;
+  const hackList = () => (isOwner ? HACKS.concat(OWNER_HACKS) : HACKS);
 
   let isAdmin = false;
   let panel = null;
@@ -85,8 +92,95 @@
     toast('Teleported to ' + rp.name);
   }
 
+  // ---------- Aimbot + Auto Shoot (owner only) ----------
+  const _v = new THREE.Vector3();
+  const _dir = new THREE.Vector3();
+  const _toT = new THREE.Vector3();
+  function remoteHead(rp) {
+    if (rp.headMesh === undefined) {
+      rp.headMesh = null;
+      rp.group.traverse((o) => { if (!rp.headMesh && o.isMesh && Math.abs(o.position.y - 0.78) < 1e-6) rp.headMesh = o; });
+    }
+    if (rp.headMesh) return rp.headMesh.getWorldPosition(new THREE.Vector3());
+    return new THREE.Vector3(rp.group.position.x, rp.group.position.y + 0.78, rp.group.position.z);
+  }
+  // Every enemy head we could aim at right now: bots in single player, the other side in an online duel/match.
+  function enemyHeads() {
+    const out = [];
+    if (typeof dueling !== 'undefined' && dueling) {
+      const ids = typeof inMatch !== 'undefined' && inMatch && typeof matchEnemies !== 'undefined'
+        ? matchEnemies.filter((e) => !e.eliminated).map((e) => e.id)
+        : [typeof myOpponentId !== 'undefined' ? myOpponentId : null];
+      for (const id of ids) {
+        const rp = id != null && bbRemotePlayers.get(id);
+        if (rp) out.push({ pos: remoteHead(rp), online: true });
+      }
+      return out;
+    }
+    if (typeof onlineActive !== 'undefined' && onlineActive) return out; // lobby: nobody to fight
+    for (const [mesh, rec] of meshToBot) {
+      if (!rec.head || rec.bot.deadBot) continue;
+      out.push({ pos: mesh.getWorldPosition(new THREE.Vector3()), mesh });
+    }
+    return out;
+  }
+  function eyePos() { return new THREE.Vector3(player.x, player.y + eye, player.z); }
+  function visible(from, to) {
+    return typeof lineOfSightClear !== 'function' || lineOfSightClear(from.x, from.y, from.z, to.x, to.y, to.z);
+  }
+  window.bbHacksTick = function (now) {
+    if (!isOwner || (!bbHacks.aimbot && !bbHacks.autoshoot)) return;
+    if (dead || document.pointerLockElement !== canvas) return;
+    const eyeP = eyePos();
+    const heads = enemyHeads().filter((h) => visible(eyeP, h.pos));
+    if (!heads.length) return;
+    if (bbHacks.aimbot) {
+      // The visible head closest to where you're already looking (so it doesn't whip around to someone behind you
+      // when there's an enemy in front), else the nearest one.
+      _dir.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+      let best = null, bestScore = Infinity;
+      for (const h of heads) {
+        _toT.copy(h.pos).sub(eyeP);
+        const d = _toT.length();
+        const angle = Math.acos(Math.max(-1, Math.min(1, _toT.dot(_dir) / (d || 1))));
+        const score = angle * 10 + d * 0.05;
+        if (score < bestScore) { bestScore = score; best = h; }
+      }
+      _toT.copy(best.pos).sub(eyeP);
+      yaw = Math.atan2(-_toT.x, -_toT.z);
+      pitch = Math.atan2(_toT.y, Math.hypot(_toT.x, _toT.z));
+      bbHacksUsed = true;
+    }
+    if (bbHacks.autoshoot && !isReloading) {
+      let onEnemy = false;
+      if (dueling) {
+        // Online shots are resolved by the server; fire when the crosshair is within a few degrees of an enemy.
+        _dir.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+        for (const h of heads) {
+          _toT.copy(h.pos).sub(eyeP);
+          const d = _toT.length();
+          if (Math.acos(Math.max(-1, Math.min(1, _toT.dot(_dir) / (d || 1)))) < Math.max(0.03, 0.6 / (d || 1))) { onEnemy = true; break; }
+        }
+      } else {
+        // Single player: exactly what the gun would hit — the first thing under the crosshair must be a live bot.
+        camera.position.set(player.x, player.y + eye, player.z);
+        camera.rotation.x = pitch;
+        camera.rotation.y = yaw;
+        camera.updateMatrixWorld();
+        raycaster.setFromCamera(CROSSHAIR_CENTER, camera);
+        for (const h of raycaster.intersectObjects(solids.concat(botMeshes), false)) {
+          const rec = meshToBot.get(h.object);
+          if (rec && rec.bot.deadBot) continue;
+          onEnemy = !!rec;
+          break;
+        }
+      }
+      if (onEnemy) { bbHacksUsed = true; tryFire(now); }
+    }
+  };
+
   function allOff() {
-    for (const [k] of HACKS) bbHacks[k] = false;
+    for (const [k] of hackList()) bbHacks[k] = false;
     sendServerHacks();
     render();
   }
@@ -95,7 +189,7 @@
     if (!panel) return;
     const list = panel.querySelector('.bbh-list');
     list.textContent = '';
-    for (const [key, label, desc] of HACKS) {
+    for (const [key, label, desc] of hackList()) {
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'bbh-toggle' + (bbHacks[key] ? ' on' : '');
@@ -212,6 +306,7 @@
     .then((data) => {
       if (!data || !data.admin) return;
       isAdmin = true;
+      isOwner = !!data.owner;
       build();
       sendServerHacks();
     })

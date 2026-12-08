@@ -5710,6 +5710,34 @@ describe('Block Battle 1v1 duel: challenge, accept/decline, pre-duel map vote, r
     await Promise.all([aWon, bLost]);
   }
 
+  test("God Mode blocks a normal player's shots, but the owner's (supdid67) go straight through it", async () => {
+    const startDuel = async (a, b) => {
+      send(a.ws, { type: 'bb-challenge', targetId: b.id });
+      await waitFor(b.ws, (m) => m.type === 'bb-challenged');
+      send(b.ws, { type: 'bb-challenge-response', fromId: a.id, accept: true });
+      await Promise.all([waitFor(a.ws, (m) => m.type === 'bb-duel-started', 3000), waitFor(b.ws, (m) => m.type === 'bb-duel-started', 3000)]);
+    };
+    const code = 'BBDUEL-GOD';
+    // asher + aadibhangoat67 are developers (hack panel), both switch God Mode on
+    const godA = await duelJoinAsAccount('asher', code);
+    const godB = await duelJoinAsAccount('aadibhangoat67', code);
+    for (const g of [godA, godB]) send(g.ws, { type: 'bb-admin-hacks', hacks: { god: true } });
+    const plain = await duelJoinAsAccount('PlainShooter', code);
+    const owner = await duelJoinAsAccount('supdid67', code);
+    await sleep(100);
+
+    await startDuel(plain, godA);
+    const hitA = waitFor(godA.ws, (m) => m.type === 'bb-hit');
+    send(plain.ws, { type: 'bb-shoot' });
+    assert.equal((await hitA).health, 100, "a normal player's shot does nothing to God Mode");
+
+    await startDuel(owner, godB);
+    const hitB = waitFor(godB.ws, (m) => m.type === 'bb-hit');
+    send(owner.ws, { type: 'bb-shoot' });
+    assert.ok((await hitB).health < 100, "the owner's shot goes through God Mode");
+    for (const x of [godA, godB, plain, owner]) x.ws.close();
+  });
+
   test('a declined challenge notifies the challenger and leaves both free to duel someone else', async () => {
     const code = 'BBDUEL-DECLINE';
     const a = await duelJoin(code);
@@ -10504,7 +10532,9 @@ describe('Key Academy', () => {
     send(wb, { type: 'message', text: '/robux grant @RbxB 500' });
     assert.match((await waitFor(wb, (m) => m.type === 'system' && /admin/.test(m.text))).text, /Only the Valk admin/);
     // The site admin (supdid67) can gift free Robux, announced in the room
-    const adm = await mk('supdid67');
+    // (supdid67 may already exist from the Scorpture-admin tests, made with password123.)
+    let adm = await mk('supdid67');
+    if (!adm.token) adm = await fetch(`${BASE_URL}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'supdid67', password: 'password123' }) }).then((r) => r.json());
     const wadm = await joinAsAccount('supdid67', adm.token, code);
     send(wadm, { type: 'message', text: '/robux gift @RbxB 500' });
     await waitFor(guest, (m) => m.type === 'message' && /gifted R\$ 500 \(free fake Robux\) to RbxB! They now have R\$ 510/.test(m.text));
@@ -10728,6 +10758,19 @@ describe('page builder (devs and admins only)', () => {
     await waitFor(adminWs, (m) => m.type === 'system' && /Unbanned BanMePlease/.test(m.text));
     assert.equal((await login('BanMePlease')).status, 200);
     host.close(); adminWs.close(); nobodyWs.close(); again.close();
+  });
+
+  test('/api/bb/admin: Aimbot + Auto Shoot (owner flag) only for supdid67; other admins/devs get the normal hacks', async () => {
+    const check = (t) => fetch(`${BASE_URL}/api/bb/admin`, { headers: t ? auth(t) : {} }).then((r) => r.json());
+    // Another describe block may already have made supdid67 (with its own password) on this shared server.
+    const loginAs = (password) => fetch(`${BASE_URL}/auth/login`, { method: 'POST', headers: json, body: JSON.stringify({ username: 'supdid67', password }) }).then((r) => r.json()).then((r) => r.token);
+    const owner = (await signup('supdid67')) || (await loginAs('pass1234')) || (await loginAs('password123'));
+    const devToken = (await signup('asher')) || (await fetch(`${BASE_URL}/auth/login`, { method: 'POST', headers: json, body: JSON.stringify({ username: 'asher', password: 'pass1234' }) }).then((r) => r.json())).token;
+    const nobody = await signup('NoHacksForMe');
+    assert.deepEqual(await check(owner), { admin: true, owner: true });
+    assert.deepEqual(await check(devToken), { admin: true, owner: false });
+    assert.deepEqual(await check(nobody), { admin: false, owner: false });
+    assert.deepEqual(await check(null), { admin: false, owner: false });
   });
 
   test('builder.html is served', async () => {
