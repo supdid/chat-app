@@ -10862,3 +10862,15 @@ describe('same name open in two tabs/devices', () => {
     host.close(); tab2.close();
   });
 });
+
+describe('hey valk assistant', () => {
+  const ask = async (q) => (await (await fetch(`${BASE_URL}/api/assistant`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q, tz: 'UTC' }) })).json()).text;
+  test('answers math, spoken math and wake-word-prefixed questions offline', async () => {
+    assert.equal(await ask("what's 1+1?"), "It's 2.");
+    assert.equal(await ask('Hey Valk, what is five times seven'), "It's 35.");
+    assert.equal(await ask('square root of 144'), "It's 12.");
+    assert.match(await ask('what is 4 divided by 0'), /divide by zero/);
+    assert.equal(await ask('how many feet in a mile'), '1 mile is about 5,280 feet.');
+    assert.match(await ask('what time is it'), /^It's \d/);
+  });
+});

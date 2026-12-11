@@ -907,6 +907,35 @@ app.post('/generate-code', async (req, res) => {
 // (that's /generate-code above). Stateless server-side: the client resends the whole conversation
 // each turn (same pattern most chat UIs over a plain REST endpoint use), so there's nothing to
 // clean up here if the user just closes the tab.
+// "Hey Valk" voice assistant: the browser listens + talks, this just answers the question text.
+// See assistant.js for the skill order (math/time/jokes → Claude if keyed → weather/dictionary/Wikipedia).
+const valkAssistant = require('./assistant');
+const assistantRateLimits = new Map();
+app.post('/api/assistant', async (req, res) => {
+  const ip = req.ip || 'unknown';
+  const now = Date.now();
+  const recent = (assistantRateLimits.get(ip) || []).filter((t) => now - t < 60000);
+  if (recent.length >= 30) return res.status(429).json({ error: 'Slow down a little — too many questions at once.' });
+  recent.push(now);
+  assistantRateLimits.set(ip, recent);
+  if (assistantRateLimits.size > 5000) assistantRateLimits.clear();
+  const body = req.body || {};
+  const lat = Number(body.lat), lon = Number(body.lon);
+  const ctx = {
+    tz: typeof body.tz === 'string' ? body.tz.slice(0, 60) : undefined,
+    lat: Number.isFinite(lat) && Math.abs(lat) <= 90 ? lat : null,
+    lon: Number.isFinite(lon) && Math.abs(lon) <= 180 ? lon : null,
+    history: Array.isArray(body.history) ? body.history.slice(-6) : [],
+  };
+  try {
+    const out = await valkAssistant.answer(String(body.q || ''), ctx);
+    res.json({ ok: true, text: out.text, source: out.source || 'valk' });
+  } catch (err) {
+    reportError('assistant', err, {});
+    res.json({ ok: true, text: 'Oops, something went wrong on my end. Try again!' });
+  }
+});
+
 app.post('/chat-with-ai', async (req, res) => {
   if (isChatWithAiRateLimited(req)) return res.status(429).json({ error: 'Too many requests too quickly — slow down a bit.' });
   const rawMessages = Array.isArray(req.body.messages) ? req.body.messages : [];
