@@ -8434,7 +8434,7 @@ function banCommand(text, ws) {
   if (!me || !db.isSiteAdmin(me.username)) return { privateReply: '🚫 Only Valk admins can ban accounts.' };
   if (sub === 'bans') {
     const rows = db.listAccountBans();
-    return { privateReply: rows.length ? `🚫 Banned accounts (${rows.length}): ${rows.map((r) => r.username).join(', ')}\\nUnban with /unban name` : '🚫 Nobody is banned.' };
+    return { privateReply: rows.length ? `🚫 Banned accounts (${rows.length}): ${rows.map((r) => r.username).join(', ')}\nUnban with /unban name` : '🚫 Nobody is banned.' };
   }
   if (!m[2]) return { privateReply: `🚫 Usage: /${sub} username` };
   const target = db.getAccountByUsername(m[2]);
