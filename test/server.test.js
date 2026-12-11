@@ -10873,4 +10873,22 @@ describe('hey valk assistant', () => {
     assert.equal(await ask('how many feet in a mile'), '1 mile is about 5,280 feet.');
     assert.match(await ask('what time is it'), /^It's \d/);
   });
+  test('knows how to get games: Valk games get a Play button, popular games an official download link', async () => {
+    const post = async (q) => (await fetch(`${BASE_URL}/api/assistant`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q, platform: 'linux' }) })).json();
+    const snake = await post('hey valk play snake');
+    assert.equal(snake.game.page, 'snake.html');
+    const roblox = await post('how do I download Roblox');
+    assert.equal(roblox.link.url, 'https://www.roblox.com/download');
+    assert.match(roblox.text, /Sober/);
+  });
+  test('friendly re-wording and the private-address guard', async () => {
+    const web = require(path.join(__dirname, '..', 'assistant-web.js'));
+    const t = web.friendly(['It is approximately 330 metres tall [4] and it does not move.'], { source: 'Wikipedia' });
+    assert.match(t, /Wikipedia/);
+    assert.match(t, /It's about 330 metres tall and it doesn't move\./);
+    for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.4.44', '169.254.169.254', '172.20.0.1', '::1', '::ffff:127.0.0.1']) assert.equal(web.isPrivateIp(ip), true, ip);
+    assert.equal(web.isPrivateIp('93.184.216.34'), false);
+    assert.equal(await web.fetchText('http://127.0.0.1:3001/'), null);
+    assert.equal(await web.fetchText('http://localhost/'), null);
+  });
 });

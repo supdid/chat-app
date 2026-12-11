@@ -310,6 +310,7 @@ function firstSentences(text, n) {
   return parts.slice(0, n).join(' ').trim();
 }
 
+let lastWikiTitle = null;
 async function tryWikipedia(q) {
   let topic = q.replace(/[?!.]+$/, '')
     .replace(/^(?:hey valk,?\s*)?(?:can you\s+)?(?:tell me\s+)?(?:about|who(?:'s| is| was| are| were)|what(?:'s| is| was| are| were)(?: an?| the)?|where(?:'s| is)|when (?:is|was|did)|search(?: for)?|look up|explain)\s+/i, '')
@@ -320,6 +321,7 @@ async function tryWikipedia(q) {
   if (!hit) return null;
   const sum = await getJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hit.title.replace(/ /g, '_'))}`);
   if (!sum || !sum.extract || sum.type === 'disambiguation') return null;
+  lastWikiTitle = hit.title;
   return firstSentences(sum.extract, 2);
 }
 
@@ -347,22 +349,49 @@ async function tryClaude(q, history) {
   }
 }
 
+// Spoken "Hey Valk" comes out of speech-to-text in lots of spellings.
+const WAKE_WORDS = 'valk|valks|volk|vulk|vault|volt|val|valve|vogue|vowel|walk|falk|balk|bulk|fault|folk|fog|valc|vac|vok|volc|valcke|valky|valkie|vaulk';
+const WAKE_PREFIX_RE = new RegExp(`^(?:(?:hey|hay|hi|ok|okay|yo|a)[\\s,.!]+(?:${WAKE_WORDS})\\b|(?:hey|hay|hi|ok|okay|yo)\\b|(?:valk|volk|vulk)\\b)[\\s,.!]*`, 'i');
+
+const web = require('./assistant-web');
+
+// Short "who/what is X" questions are encyclopedia lookups; everything else goes to a web search.
+function isEncyclopedic(q) {
+  const m = q.match(/^(?:who|what)(?:'s| is| was| are| were)\s+(?:an?\s+|the\s+)?(.+?)\??$/i) || q.match(/^(?:tell me about|explain)\s+(.+?)\??$/i);
+  return !!(m && m[1].split(/\s+/).length <= 4 && !/\b(of|in|for|to|from|between|biggest|best|largest|fastest|tallest|richest|first|last)\b/i.test(m[1]));
+}
+
 async function answer(question, ctx = {}) {
   const raw = String(question || '').replace(/\s+/g, ' ').trim().slice(0, 300);
   // Drop a leading "Hey Valk," / "Hey," / "Okay Valk" so typed questions work like spoken ones.
-  const q = raw.replace(/^(?:(?:hey|hi|ok|okay|yo)[\s,.!]+)?(?:valk|volk|vulk)?[\s,.!]*(?=\S)/i, (m) => (/[a-z]/i.test(m) && raw.length > m.length + 2 ? '' : m)).trim() || raw;
+  const stripped = raw.replace(WAKE_PREFIX_RE, '').trim();
+  const q = stripped.length >= 2 ? stripped : raw;
   if (!q) return { text: "I'm listening — what's your question?" };
   const quick = tryMath(q) || tryConvert(q) || trySkills(q, ctx);
   if (quick) return { text: quick };
+  const site = await web.readWebsite(q);
+  if (site) return site;
+  const game = await web.tryGames(q, ctx);
+  if (game) return game;
   const weather = await tryWeather(q, ctx);
   if (weather) return { text: weather };
   const define = await tryDefine(q);
   if (define) return { text: define };
   const ai = await tryClaude(q, ctx.history);
   if (ai) return { text: ai, source: 'ai' };
+  if (isEncyclopedic(q)) {
+    const wiki = await tryWikipedia(q);
+    if (wiki) return { text: web.friendly(wiki, { source: 'Wikipedia' }), link: wikiLink(q), source: 'wikipedia' };
+  }
+  const found = await web.webAnswer(q);
+  if (found && found.text) return found;
   const wiki = await tryWikipedia(q);
-  if (wiki) return { text: wiki, source: 'wikipedia' };
+  if (wiki) return { text: web.friendly(wiki, { source: 'Wikipedia' }), source: 'wikipedia' };
   return { text: pick(["Hmm, I'm not sure about that one. Try asking another way!", "I don't know that yet, sorry! Try a different question."]) };
 }
 
-module.exports = { answer, tryMath, tryConvert, trySkills, calc, wordsToMath };
+function wikiLink(q) {
+  return lastWikiTitle ? { url: `https://en.wikipedia.org/wiki/${encodeURIComponent(lastWikiTitle.replace(/ /g, '_'))}`, label: 'Open Wikipedia' } : undefined;
+}
+
+module.exports = { WAKE_PREFIX_RE, answer, tryMath, tryConvert, trySkills, calc, wordsToMath };

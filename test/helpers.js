@@ -27,7 +27,7 @@ async function startTestServer(envOverrides = {}, port = TEST_PORT) {
   fs.symlinkSync(path.join(REPO_ROOT, 'node_modules'), path.join(dir, 'node_modules'));
   fs.symlinkSync(path.join(REPO_ROOT, 'public'), path.join(dir, 'public'));
   fs.symlinkSync(path.join(REPO_ROOT, 'data'), path.join(dir, 'data'));
-  for (const file of ['server.js', 'db.js', 'patcher.js', 'assistant.js', 'package.json']) {
+  for (const file of ['server.js', 'db.js', 'patcher.js', 'assistant.js', 'assistant-web.js', 'package.json']) {
     fs.copyFileSync(path.join(REPO_ROOT, file), path.join(dir, file));
   }
   const webpush = require(path.join(REPO_ROOT, 'node_modules', 'web-push'));

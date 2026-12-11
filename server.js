@@ -926,10 +926,11 @@ app.post('/api/assistant', async (req, res) => {
     lat: Number.isFinite(lat) && Math.abs(lat) <= 90 ? lat : null,
     lon: Number.isFinite(lon) && Math.abs(lon) <= 180 ? lon : null,
     history: Array.isArray(body.history) ? body.history.slice(-6) : [],
+    platform: typeof body.platform === 'string' ? body.platform.slice(0, 12) : '',
   };
   try {
     const out = await valkAssistant.answer(String(body.q || ''), ctx);
-    res.json({ ok: true, text: out.text, source: out.source || 'valk' });
+    res.json({ ok: true, text: out.text, source: out.source || 'valk', link: out.link || null, game: out.game || null });
   } catch (err) {
     reportError('assistant', err, {});
     res.json({ ok: true, text: 'Oops, something went wrong on my end. Try again!' });
