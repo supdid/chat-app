@@ -2034,6 +2034,12 @@ button.danger:hover {
   object-fit: cover;
 }
 
+/* 📷 Your own camera preview is mirrored, like every video-call app — it feels natural to
+   look at. Everyone else still sees you the right way round. */
+.call-tile.mirrored .call-tile-video {
+  transform: scaleX(-1);
+}
+
 .call-tile-avatar {
   width: 100%;
   height: 100%;

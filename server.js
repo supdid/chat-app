@@ -13825,7 +13825,7 @@ wss.on('connection', (ws, req) => {
       if (!voice || !voice.has(sub)) return;
       if (isWsMsgRateLimited(ws)) return;
       for (const [s, p] of voice) {
-        if (s !== sub) send(p.ws, { type: 'voice-share', sub, sharing: !!msg.sharing });
+        if (s !== sub) send(p.ws, { type: 'voice-share', sub, sharing: !!msg.sharing, kind: msg.kind === 'camera' ? 'camera' : 'screen' });
       }
       return;
     }

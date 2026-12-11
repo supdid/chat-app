@@ -133,6 +133,8 @@ const voiceEffectSelect = document.getElementById('voice-effect-select');
 const callBar = document.getElementById('call-bar');
 const callDragHandle = document.getElementById('call-drag-handle');
 const callShareBtn = document.getElementById('call-share-btn');
+const callCamBtn = document.getElementById('call-cam-btn');
+const camDeviceSelect = document.getElementById('cam-device-select');
 const callHangupBtn = document.getElementById('call-hangup-btn');
 const pttToggleBtn = document.getElementById('ptt-toggle-btn');
 const pttBtn = document.getElementById('ptt-btn');
@@ -763,6 +765,8 @@ let voiceEffect = 'none';
 let micOpGeneration = 0;
 let voiceEffectCleanup = null; // tears down the current Web Audio graph; no-op when effect is 'none'
 let screenStream = null; // local outgoing screen-share stream, null when not sharing
+let cameraStream = null; // local outgoing webcam stream (📷 Camera in a call), null when off
+let cameraStarting = false; // same double-click guard as screenShareStarting, for the camera prompt
 let screenShareStarting = false; // guards against a second getDisplayMedia() call racing the first while its OS picker is still up
 const voicePeers = new Map(); // sub -> { name, pc, audioEl, stopDetector }
 const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
@@ -2123,6 +2127,8 @@ function handleServerMessage(data) {
     case 'voice-peer-joined':
       // Someone joined after us — they'll send us an offer, we just wait for it.
       addVoicePeer(data.sub, data.name);
+      // 📷 Tell the newcomer our video is a camera (not a screen) so their tile badge is right.
+      if (cameraStream) ws.send(JSON.stringify({ type: 'voice-share', sharing: true, kind: 'camera' }));
       break;
 
     case 'voice-signal':
@@ -2184,12 +2190,19 @@ function handleServerMessage(data) {
       break;
     }
 
-    case 'voice-share':
+    case 'voice-share': {
       // sharing:true is handled by the video track arriving via 'track' above;
       // sharing:false we act on directly so the tile reverts even if the
       // track-ended signal is slow or missed.
-      if (!data.sharing) clearTileSharing(data.sub);
+      if (!data.sharing) { clearTileSharing(data.sub); break; }
+      // 📷 Remember whether it's their camera or their screen so the tile's badge says so
+      // (the video track itself can arrive before or after this message).
+      const sharer = voicePeers.get(data.sub);
+      if (sharer) sharer.shareKind = data.kind === 'camera' ? 'camera' : 'screen';
+      const sharerTile = document.getElementById(`call-tile-${data.sub}`);
+      if (sharerTile) sharerTile.querySelector('.call-tile-live').textContent = data.kind === 'camera' ? '📷 CAM' : '🔴 LIVE';
       break;
+    }
 
     case 'hand-raised':
       setTileHandRaised(data.sub, true);
@@ -6449,6 +6462,7 @@ function hangUpVoiceCall() {
   if (handRaised) setHandRaised(false);
 
   if (screenStream) stopScreenShare();
+  if (cameraStream) stopCamera();
 
   if (localVoiceStop) localVoiceStop();
   localVoiceStop = null;
@@ -6509,9 +6523,11 @@ function setTileSpeaking(sub, speaking) {
   if (tile) tile.classList.toggle('speaking', speaking);
 }
 
-function setTileSharing(sub, stream) {
+function setTileSharing(sub, stream, kind) {
   const tile = document.getElementById(`call-tile-${sub}`);
   if (!tile) return;
+  tile.querySelector('.call-tile-live').textContent = kind === 'camera' ? '📷 CAM' : '🔴 LIVE';
+  tile.classList.toggle('mirrored', sub === 'me' && kind === 'camera');
   tile.querySelector('.call-tile-video').srcObject = stream;
   tile.querySelector('.call-tile-video').classList.remove('hidden');
   tile.querySelector('.call-tile-avatar').classList.add('hidden');
@@ -6521,6 +6537,7 @@ function setTileSharing(sub, stream) {
 function clearTileSharing(sub) {
   const tile = document.getElementById(`call-tile-${sub}`);
   if (!tile) return;
+  tile.classList.remove('mirrored');
   tile.querySelector('.call-tile-video').srcObject = null;
   tile.querySelector('.call-tile-video').classList.add('hidden');
   tile.querySelector('.call-tile-avatar').classList.remove('hidden');
@@ -6542,6 +6559,11 @@ function makePeerConnection(sub) {
   if (screenStream) {
     const screenTrack = screenStream.getVideoTracks()[0];
     if (screenTrack) pc.addTrack(screenTrack, screenStream);
+  }
+  // 📷 Same for a camera that was already on when this person joined.
+  if (cameraStream) {
+    const camTrack = cameraStream.getVideoTracks()[0];
+    if (camTrack) pc.addTrack(camTrack, cameraStream);
   }
 
   pc.addEventListener('icecandidate', (e) => {
@@ -6577,7 +6599,7 @@ function makePeerConnection(sub) {
     if (!peer) return;
 
     if (e.track.kind === 'video') {
-      setTileSharing(sub, e.streams[0]);
+      setTileSharing(sub, e.streams[0], peer.shareKind);
       return;
     }
 
@@ -6658,7 +6680,7 @@ async function handleVoiceSignal(from, signal) {
       // A screen share already added to this connection (see makePeerConnection) can't ride
       // along in this initial answer — an SDP answer can't add m-lines the offer didn't
       // request — so immediately renegotiate with a follow-up offer to actually deliver it.
-      if (screenStream) await makeVoiceOffer(from);
+      if (screenStream || cameraStream) await makeVoiceOffer(from);
     } else if (signal.type === 'answer') {
       await peer.pc.setRemoteDescription(signal.sdp);
     } else if (signal.type === 'ice') {
@@ -6735,18 +6757,22 @@ async function startScreenShare() {
     screenShareStarting = false;
   }
 
+  // 📷 One video at a time per person: picking a screen turns the camera off (only once the
+  // picker actually returned a screen, so cancelling it leaves the camera running).
+  if (cameraStream) stopCamera();
+
   const track = screenStream.getVideoTracks()[0];
   track.addEventListener('ended', stopScreenShare); // browser's own "Stop sharing" control
 
   setTileSharing('me', screenStream);
-  callShareBtn.textContent = '🖥️ Stop sharing';
+  setCallBtnLabel(callShareBtn, '🖥️', 'Stop sharing');
   callShareBtn.classList.add('active');
 
   for (const [sub, peer] of voicePeers) {
     peer.pc.addTrack(track, screenStream);
     await makeVoiceOffer(sub);
   }
-  ws.send(JSON.stringify({ type: 'voice-share', sharing: true }));
+  ws.send(JSON.stringify({ type: 'voice-share', sharing: true, kind: 'screen' }));
 }
 
 function stopScreenShare() {
@@ -6761,7 +6787,7 @@ function stopScreenShare() {
   screenStream = null;
 
   clearTileSharing('me');
-  callShareBtn.textContent = '🖥️ Share screen';
+  setCallBtnLabel(callShareBtn, '🖥️', 'Share screen');
   callShareBtn.classList.remove('active');
 
   for (const sub of voicePeers.keys()) makeVoiceOffer(sub);
@@ -6769,6 +6795,164 @@ function stopScreenShare() {
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({ type: 'voice-share', sharing: false }));
   }
+}
+
+// Keeps a call button's icon + hideable label structure (the docked call bar hides
+// .call-action-label, so a plain textContent swap would make the label always show).
+function setCallBtnLabel(btn, icon, label) {
+  btn.textContent = icon;
+  const span = document.createElement('span');
+  span.className = 'call-action-label';
+  span.textContent = ' ' + label;
+  btn.appendChild(span);
+}
+
+// --- 📷 Webcam ---
+// Works exactly like screen sharing (a video track added to every peer connection, then a
+// fresh offer), so your call tile shows your face instead of your avatar. Camera and screen
+// share are one-at-a-time: turning one on turns the other off.
+
+function cameraErrorMessage(err) {
+  const name = err && err.name;
+  if (name === 'NotAllowedError' || name === 'SecurityError') return '📷 Camera is blocked — click the camera/lock icon in the address bar and allow it, then try again.';
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return '📷 No camera found. Plug one in (or start your webcam) and try again.';
+  if (name === 'NotReadableError' || name === 'AbortError') return '📷 Your camera is busy — another app or tab is probably using it. Close that, or pick a different camera.';
+  return `📷 Couldn't turn on your camera: ${(err && (err.message || err.name)) || 'unknown error'}.`;
+}
+
+function cameraConstraints(deviceId) {
+  const size = { width: { ideal: 1280 }, height: { ideal: 720 } };
+  return { audio: false, video: deviceId ? { ...size, deviceId: { exact: deviceId } } : size };
+}
+
+async function toggleCamera() {
+  if (cameraStream) stopCamera();
+  else await startCamera();
+}
+
+async function startCamera(deviceId) {
+  if (cameraStarting || cameraStream) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    voiceErrorEl.textContent = 'This browser can’t use a camera.';
+    voiceErrorEl.classList.remove('hidden');
+    return;
+  }
+  cameraStarting = true;
+  let stream;
+  try {
+    const saved = deviceId || localStorage.getItem('valk-camera-id') || '';
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(cameraConstraints(saved));
+    } catch (err) {
+      // The camera picked last time is gone/busy — fall back to whatever the browser picks.
+      if (!saved || err.name === 'NotAllowedError' || err.name === 'SecurityError') throw err;
+      stream = await navigator.mediaDevices.getUserMedia(cameraConstraints(''));
+    }
+  } catch (err) {
+    voiceErrorEl.textContent = cameraErrorMessage(err);
+    voiceErrorEl.classList.remove('hidden');
+    return;
+  } finally {
+    cameraStarting = false;
+  }
+  // Hung up while the permission prompt was open — don't leave the camera light on.
+  if (!localStream && !voicePeers.size && callOverlay.classList.contains('hidden')) {
+    stream.getTracks().forEach((t) => t.stop());
+    return;
+  }
+  if (screenStream) stopScreenShare();
+  cameraStream = stream;
+
+  const track = cameraStream.getVideoTracks()[0];
+  track.addEventListener('ended', stopCamera); // unplugged / taken away by the OS
+
+  setTileSharing('me', cameraStream, 'camera');
+  setCallBtnLabel(callCamBtn, '📷', 'Camera off');
+  callCamBtn.classList.add('active');
+  callCamBtn.setAttribute('aria-label', 'Turn off camera');
+  callCamBtn.title = `Camera on: ${track.label || 'camera'}`;
+  fillCameraSelect(track);
+
+  for (const sub of voicePeers.keys()) {
+    const peer = voicePeers.get(sub);
+    if (!peer) continue;
+    peer.pc.addTrack(track, cameraStream);
+    await makeVoiceOffer(sub);
+  }
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'voice-share', sharing: true, kind: 'camera' }));
+}
+
+function stopCamera() {
+  if (!cameraStream) return;
+  const camTracks = cameraStream.getTracks();
+  for (const [, peer] of voicePeers) {
+    for (const sender of peer.pc.getSenders()) {
+      if (sender.track && camTracks.includes(sender.track)) peer.pc.removeTrack(sender);
+    }
+  }
+  camTracks.forEach((t) => t.stop());
+  cameraStream = null;
+
+  clearTileSharing('me');
+  setCallBtnLabel(callCamBtn, '📷', 'Camera');
+  callCamBtn.classList.remove('active');
+  callCamBtn.setAttribute('aria-label', 'Turn on camera');
+  callCamBtn.title = '';
+  camDeviceSelect.classList.add('hidden');
+
+  for (const sub of voicePeers.keys()) makeVoiceOffer(sub);
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'voice-share', sharing: false }));
+}
+
+// Camera names are only readable once camera permission is granted, so this is filled in
+// after the camera turns on. Only shown when there's actually more than one to pick from.
+async function fillCameraSelect(activeTrack) {
+  let cams = [];
+  try { cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput'); } catch {}
+  if (!cameraStream) return;
+  const activeId = (activeTrack.getSettings && activeTrack.getSettings().deviceId) || '';
+  camDeviceSelect.innerHTML = '';
+  cams.forEach((d, i) => {
+    const opt = document.createElement('option');
+    opt.value = d.deviceId;
+    opt.textContent = `📷 ${d.label || `Camera ${i + 1}`}`;
+    if (d.deviceId === activeId) opt.selected = true;
+    camDeviceSelect.appendChild(opt);
+  });
+  camDeviceSelect.classList.toggle('hidden', cams.length < 2);
+}
+
+// Swaps the camera without renegotiating: replaceTrack keeps the same video slot on
+// every connection, so others just see the picture change.
+async function switchCamera(deviceId) {
+  if (!cameraStream || !deviceId) return;
+  let newStream;
+  try {
+    newStream = await navigator.mediaDevices.getUserMedia(cameraConstraints(deviceId));
+  } catch (err) {
+    voiceErrorEl.textContent = cameraErrorMessage(err);
+    voiceErrorEl.classList.remove('hidden');
+    fillCameraSelect(cameraStream.getVideoTracks()[0]); // put the picker back on the working camera
+    return;
+  }
+  if (!cameraStream) { newStream.getTracks().forEach((t) => t.stop()); return; }
+  const oldTrack = cameraStream.getVideoTracks()[0];
+  const newTrack = newStream.getVideoTracks()[0];
+  for (const [, peer] of voicePeers) {
+    for (const sender of peer.pc.getSenders()) {
+      if (sender.track === oldTrack) await sender.replaceTrack(newTrack).catch(() => {});
+    }
+  }
+  // Keep the same MediaStream object (peers' tiles are bound to its id) — swap the track inside it.
+  cameraStream.removeTrack(oldTrack);
+  oldTrack.removeEventListener('ended', stopCamera);
+  oldTrack.stop();
+  cameraStream.addTrack(newTrack);
+  newTrack.addEventListener('ended', stopCamera);
+  setTileSharing('me', cameraStream, 'camera');
+  callCamBtn.title = `Camera on: ${newTrack.label || 'camera'}`;
+  try { localStorage.setItem('valk-camera-id', deviceId); } catch {}
+  voiceErrorEl.classList.add('hidden');
 }
 
 // Lights up a participant's ring while their mic is picking up sound above a
@@ -8343,6 +8527,8 @@ callHangupBtn.addEventListener('click', hangUpVoiceCall);
 micRetryBtn.addEventListener('click', retryEnableMicrophone);
 micMuteBtn.addEventListener('click', toggleMic);
 callShareBtn.addEventListener('click', toggleScreenShare);
+callCamBtn.addEventListener('click', toggleCamera);
+camDeviceSelect.addEventListener('change', () => switchCamera(camDeviceSelect.value));
 callExpandBtn.addEventListener('click', () => setCallExpanded(!callOverlay.classList.contains('expanded')));
 
 // --- Rejoin the room a minigame's "Back to chat" link was launched from ---
