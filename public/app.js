@@ -2127,8 +2127,10 @@ function handleServerMessage(data) {
     case 'voice-peer-joined':
       // Someone joined after us — they'll send us an offer, we just wait for it.
       addVoicePeer(data.sub, data.name);
-      // 📷 Tell the newcomer our video is a camera (not a screen) so their tile badge is right.
-      if (cameraStream) ws.send(JSON.stringify({ type: 'voice-share', sharing: true, kind: 'camera' }));
+      // 📷 Tell the newcomer which of our videos is the camera and which is the screen, so
+      // their tile puts the screen big and the face cam in the corner.
+      if (cameraStream) ws.send(JSON.stringify({ type: 'voice-share', sharing: true, kind: 'camera', streamId: cameraStream.id }));
+      if (screenStream) ws.send(JSON.stringify({ type: 'voice-share', sharing: true, kind: 'screen', streamId: screenStream.id }));
       break;
 
     case 'voice-signal':
@@ -2194,13 +2196,18 @@ function handleServerMessage(data) {
       // sharing:true is handled by the video track arriving via 'track' above;
       // sharing:false we act on directly so the tile reverts even if the
       // track-ended signal is slow or missed.
-      if (!data.sharing) { clearTileSharing(data.sub); break; }
-      // 📷 Remember whether it's their camera or their screen so the tile's badge says so
-      // (the video track itself can arrive before or after this message).
+      const kind = data.kind === 'camera' ? 'camera' : (data.kind === 'screen' ? 'screen' : null);
+      if (!data.sharing) { clearTileSharing(data.sub, kind); break; }
+      // 📷 Remember which of their video streams is the camera and which is the screen (the
+      // video track itself can arrive before or after this message), then re-place it.
       const sharer = voicePeers.get(data.sub);
-      if (sharer) sharer.shareKind = data.kind === 'camera' ? 'camera' : 'screen';
-      const sharerTile = document.getElementById(`call-tile-${data.sub}`);
-      if (sharerTile) sharerTile.querySelector('.call-tile-live').textContent = data.kind === 'camera' ? '📷 CAM' : '🔴 LIVE';
+      if (!sharer || !kind) break;
+      let streamId = data.streamId;
+      if (!streamId && sharer.videoStreams.size) streamId = [...sharer.videoStreams.keys()].pop(); // older clients send no id
+      if (!streamId) break;
+      sharer.streamKinds.set(streamId, kind);
+      const known = sharer.videoStreams.get(streamId);
+      if (known) setTileSharing(data.sub, known, kind);
       break;
     }
 
@@ -6463,6 +6470,7 @@ function hangUpVoiceCall() {
 
   if (screenStream) stopScreenShare();
   if (cameraStream) stopCamera();
+  tileVideos.clear();
 
   if (localVoiceStop) localVoiceStop();
   localVoiceStop = null;
@@ -6501,6 +6509,14 @@ function createCallTile(sub, name, isSelf) {
   video.playsInline = true;
   if (isSelf) video.muted = true;
 
+  // 📷 Face cam picture-in-picture: shown in the corner while this person shares their
+  // screen with their camera on at the same time.
+  const pip = document.createElement('video');
+  pip.className = 'call-tile-pip hidden';
+  pip.autoplay = true;
+  pip.playsInline = true;
+  pip.muted = true;
+
   const avatar = document.createElement('div');
   avatar.className = 'call-tile-avatar';
   avatar.style.background = avatarColor(name);
@@ -6514,7 +6530,7 @@ function createCallTile(sub, name, isSelf) {
   label.className = 'call-tile-name';
   label.textContent = isSelf ? 'You' : name;
 
-  tile.append(video, avatar, live, label);
+  tile.append(video, pip, avatar, live, label);
   callGrid.appendChild(tile);
 }
 
@@ -6523,25 +6539,46 @@ function setTileSpeaking(sub, speaking) {
   if (tile) tile.classList.toggle('speaking', speaking);
 }
 
+// What each call tile is showing: { screen, camera } MediaStreams (either can be null).
+// Screen + camera together = screen big, face cam small in the corner; one alone fills the tile.
+const tileVideos = new Map();
+
 function setTileSharing(sub, stream, kind) {
-  const tile = document.getElementById(`call-tile-${sub}`);
-  if (!tile) return;
-  tile.querySelector('.call-tile-live').textContent = kind === 'camera' ? '📷 CAM' : '🔴 LIVE';
-  tile.classList.toggle('mirrored', sub === 'me' && kind === 'camera');
-  tile.querySelector('.call-tile-video').srcObject = stream;
-  tile.querySelector('.call-tile-video').classList.remove('hidden');
-  tile.querySelector('.call-tile-avatar').classList.add('hidden');
-  tile.querySelector('.call-tile-live').classList.remove('hidden');
+  const k = kind === 'camera' ? 'camera' : 'screen';
+  const v = tileVideos.get(sub) || { screen: null, camera: null };
+  v[k] = stream;
+  const other = k === 'camera' ? 'screen' : 'camera';
+  if (v[other] === stream) v[other] = null; // a stream first guessed as the wrong kind moves over
+  tileVideos.set(sub, v);
+  renderTileVideo(sub);
 }
 
-function clearTileSharing(sub) {
+// kind = 'screen' | 'camera' clears just that one; no kind clears both.
+function clearTileSharing(sub, kind) {
+  if (!kind) tileVideos.delete(sub);
+  else if (tileVideos.has(sub)) tileVideos.get(sub)[kind] = null;
+  renderTileVideo(sub);
+}
+
+function renderTileVideo(sub) {
   const tile = document.getElementById(`call-tile-${sub}`);
   if (!tile) return;
-  tile.classList.remove('mirrored');
-  tile.querySelector('.call-tile-video').srcObject = null;
-  tile.querySelector('.call-tile-video').classList.add('hidden');
-  tile.querySelector('.call-tile-avatar').classList.remove('hidden');
-  tile.querySelector('.call-tile-live').classList.add('hidden');
+  const v = tileVideos.get(sub) || { screen: null, camera: null };
+  const main = v.screen || v.camera || null;
+  const pip = v.screen && v.camera ? v.camera : null;
+  const mainEl = tile.querySelector('.call-tile-video');
+  const pipEl = tile.querySelector('.call-tile-pip');
+  if (mainEl.srcObject !== main) mainEl.srcObject = main;
+  if (pipEl && pipEl.srcObject !== pip) pipEl.srcObject = pip;
+  mainEl.classList.toggle('hidden', !main);
+  if (pipEl) pipEl.classList.toggle('hidden', !pip);
+  tile.querySelector('.call-tile-avatar').classList.toggle('hidden', !!main);
+  const live = tile.querySelector('.call-tile-live');
+  live.classList.toggle('hidden', !main);
+  live.textContent = v.screen ? (v.camera ? '🔴 LIVE · 📷' : '🔴 LIVE') : '📷 CAM';
+  // Your own camera is mirrored (like every video-call app); others see it the right way round.
+  tile.classList.toggle('mirrored', sub === 'me' && !!main && main === v.camera);
+  tile.classList.toggle('mirror-pip', sub === 'me' && !!pip);
 }
 
 function makePeerConnection(sub) {
@@ -6599,7 +6636,11 @@ function makePeerConnection(sub) {
     if (!peer) return;
 
     if (e.track.kind === 'video') {
-      setTileSharing(sub, e.streams[0], peer.shareKind);
+      const stream = e.streams[0];
+      if (!stream) return;
+      peer.videoStreams.set(stream.id, stream);
+      // Until their voice-share message says otherwise, an unknown video is a screen share.
+      setTileSharing(sub, stream, peer.streamKinds.get(stream.id) || 'screen');
       return;
     }
 
@@ -6636,7 +6677,7 @@ function addVoicePeer(sub, name) {
     return;
   }
   const pc = makePeerConnection(sub);
-  voicePeers.set(sub, { name, pc, audioEl: null, stopDetector: null, pendingCandidates: [] });
+  voicePeers.set(sub, { name, pc, audioEl: null, stopDetector: null, pendingCandidates: [], videoStreams: new Map(), streamKinds: new Map() });
   createCallTile(sub, name, false);
 }
 
@@ -6663,7 +6704,7 @@ async function handleVoiceSignal(from, signal) {
     // An offer can arrive before we've heard voice-peer-joined; that's fine,
     // this is the same peer's real name announced separately in that event.
     const pc = makePeerConnection(from);
-    peer = { name: '', pc, audioEl: null, stopDetector: null, pendingCandidates: [] };
+    peer = { name: '', pc, audioEl: null, stopDetector: null, pendingCandidates: [], videoStreams: new Map(), streamKinds: new Map() };
     voicePeers.set(from, peer);
     createCallTile(from, '', false);
   }
@@ -6707,6 +6748,7 @@ function removeVoicePeer(sub) {
   if (peer.pc) peer.pc.close();
   if (peer.audioEl) peer.audioEl.remove();
   voicePeers.delete(sub);
+  tileVideos.delete(sub);
   const el = document.getElementById(`call-tile-${sub}`);
   if (el) el.remove();
 }
@@ -6757,14 +6799,10 @@ async function startScreenShare() {
     screenShareStarting = false;
   }
 
-  // 📷 One video at a time per person: picking a screen turns the camera off (only once the
-  // picker actually returned a screen, so cancelling it leaves the camera running).
-  if (cameraStream) stopCamera();
-
   const track = screenStream.getVideoTracks()[0];
   track.addEventListener('ended', stopScreenShare); // browser's own "Stop sharing" control
 
-  setTileSharing('me', screenStream);
+  setTileSharing('me', screenStream, 'screen');
   setCallBtnLabel(callShareBtn, '🖥️', 'Stop sharing');
   callShareBtn.classList.add('active');
 
@@ -6772,7 +6810,7 @@ async function startScreenShare() {
     peer.pc.addTrack(track, screenStream);
     await makeVoiceOffer(sub);
   }
-  ws.send(JSON.stringify({ type: 'voice-share', sharing: true, kind: 'screen' }));
+  ws.send(JSON.stringify({ type: 'voice-share', sharing: true, kind: 'screen', streamId: screenStream.id }));
 }
 
 function stopScreenShare() {
@@ -6786,14 +6824,14 @@ function stopScreenShare() {
   screenStream.getTracks().forEach((t) => t.stop());
   screenStream = null;
 
-  clearTileSharing('me');
+  clearTileSharing('me', 'screen');
   setCallBtnLabel(callShareBtn, '🖥️', 'Share screen');
   callShareBtn.classList.remove('active');
 
   for (const sub of voicePeers.keys()) makeVoiceOffer(sub);
 
   if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: 'voice-share', sharing: false }));
+    ws.send(JSON.stringify({ type: 'voice-share', sharing: false, kind: 'screen' }));
   }
 }
 
@@ -6810,7 +6848,7 @@ function setCallBtnLabel(btn, icon, label) {
 // --- 📷 Webcam ---
 // Works exactly like screen sharing (a video track added to every peer connection, then a
 // fresh offer), so your call tile shows your face instead of your avatar. Camera and screen
-// share are one-at-a-time: turning one on turns the other off.
+// share can both be on: then the screen fills the tile and your face cam sits in its corner.
 
 function cameraErrorMessage(err) {
   const name = err && err.name;
@@ -6860,7 +6898,6 @@ async function startCamera(deviceId) {
     stream.getTracks().forEach((t) => t.stop());
     return;
   }
-  if (screenStream) stopScreenShare();
   cameraStream = stream;
 
   const track = cameraStream.getVideoTracks()[0];
@@ -6879,7 +6916,7 @@ async function startCamera(deviceId) {
     peer.pc.addTrack(track, cameraStream);
     await makeVoiceOffer(sub);
   }
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'voice-share', sharing: true, kind: 'camera' }));
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'voice-share', sharing: true, kind: 'camera', streamId: cameraStream.id }));
 }
 
 function stopCamera() {
@@ -6893,7 +6930,7 @@ function stopCamera() {
   camTracks.forEach((t) => t.stop());
   cameraStream = null;
 
-  clearTileSharing('me');
+  clearTileSharing('me', 'camera');
   setCallBtnLabel(callCamBtn, '📷', 'Camera');
   callCamBtn.classList.remove('active');
   callCamBtn.setAttribute('aria-label', 'Turn on camera');
@@ -6901,7 +6938,7 @@ function stopCamera() {
   camDeviceSelect.classList.add('hidden');
 
   for (const sub of voicePeers.keys()) makeVoiceOffer(sub);
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'voice-share', sharing: false }));
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'voice-share', sharing: false, kind: 'camera' }));
 }
 
 // Camera names are only readable once camera permission is granted, so this is filled in
