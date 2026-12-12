@@ -3037,8 +3037,52 @@ app.post('/api/scorpture/videos', (req, res) => {
     createdAt: Date.now(),
   });
   notifyScorptureSubscribers(account.id, { title: `${account.username} uploaded a new video`, body: title });
+  makeVideoWebPlayable(videoUrl);
   res.json({ id });
 });
+
+// 📱 Phones (iPhones by default) film in HEVC/H.265, which Chrome/Firefox on most PCs can't decode —
+// the video plays as sound only. After a Scorpture upload, check the codec and, if it isn't one
+// every browser plays, re-encode it to H.264 in the background and swap it in under the SAME file
+// name, so the stored URL never changes. One conversion at a time to keep the server responsive.
+const WEB_PLAYABLE_CODECS = new Set(['h264', 'vp8', 'vp9', 'av1']);
+const videoConvertQueue = [];
+let videoConvertBusy = false;
+function makeVideoWebPlayable(videoUrl) {
+  if (typeof videoUrl !== 'string' || !videoUrl.startsWith('/uploads/')) return;
+  const uploadsDir = path.join(__dirname, 'public/uploads');
+  const file = path.join(__dirname, 'public', videoUrl);
+  if (!file.startsWith(uploadsDir + path.sep)) return;
+  videoConvertQueue.push(file);
+  runVideoConvertQueue();
+}
+function runVideoConvertQueue() {
+  if (videoConvertBusy || !videoConvertQueue.length) return;
+  videoConvertBusy = true;
+  const file = videoConvertQueue.shift();
+  const done = () => { videoConvertBusy = false; runVideoConvertQueue(); };
+  const { execFile } = require('child_process');
+  execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', file], { timeout: 30000 }, (perr, out) => {
+    const codec = String(out || '').trim();
+    if (perr || !codec || WEB_PLAYABLE_CODECS.has(codec)) return done();
+    const tmp = path.join(path.dirname(file), `.converting-${path.basename(file)}.mp4`);
+    console.log(`[scorpture] Converting ${path.basename(file)} from ${codec} to h264 so every browser can show it`);
+    execFile('nice', ['ffmpeg', '-loglevel', 'error', '-y', '-i', file, '-map', '0:v:0', '-map', '0:a:0?',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-f', 'mp4', tmp], { timeout: 30 * 60 * 1000 }, (ferr) => {
+      // Deleted while converting? Then don't resurrect it — just drop the converted copy.
+      if (ferr || !fs.existsSync(file)) {
+        if (ferr) console.error(`[scorpture] Couldn't convert ${path.basename(file)}:`, ferr.message);
+        fs.unlink(tmp, () => {});
+        return done();
+      }
+      fs.rename(tmp, file, (rerr) => {
+        if (rerr) { console.error('[scorpture] Swap after convert failed:', rerr.message); fs.unlink(tmp, () => {}); }
+        done();
+      });
+    });
+  });
+}
 
 // Metadata-only edit (title/description/category, optionally a re-uploaded thumbnail) — the
 // video file itself stays fixed once published, same split delete has vs. what it can't undo.
@@ -3799,7 +3843,9 @@ function saveStreamReplay(s) {
   const base = path.basename(file, '.mp4');
   const thumbFile = path.join(__dirname, 'public/uploads', `${base}.jpg`);
   const { execFile } = require('child_process');
-  const at = String(Math.max(1, Math.min(seconds / 2, seconds - 2)));
+  // Thumbnail from early on: the raw recording has no index, so seeking to the middle of a
+  // multi-hour stream meant ffmpeg scanning gigabytes first (slow, and could hit the timeout).
+  const at = String(Math.max(1, Math.min(30, seconds / 2)));
   execFile('ffmpeg', ['-loglevel', 'error', '-y', '-ss', at, '-i', file, '-frames:v', '1', '-vf', 'scale=640:-2', thumbFile], { timeout: 60000 }, (err) => {
     const hasThumb = !err && fs.existsSync(thumbFile);
     const title = (s.title || db.getScorptureStreamKey(s.accountId).title || `${account.username}'s stream`).slice(0, 88);
@@ -3818,6 +3864,39 @@ function saveStreamReplay(s) {
       thumbnailUrl: hasThumb ? `/uploads/${path.basename(thumbFile)}` : null,
       category: null,
       createdAt: Date.now(),
+    });
+    indexStreamReplay(file);
+  });
+}
+
+// ⚡ The recording is a *fragmented* MP4 (stays playable if ffmpeg dies mid-stream) — but it has
+// no index, so a browser playing or seeking it fires hundreds of small range requests scanning
+// the file, and long replays load painfully slowly. Re-pack it (stream copy, no quality loss,
+// ~disk speed) into a normal MP4 with the index up front, then swap it in under the same name.
+// Skipped if the disk can't hold a second copy plus a safety margin.
+const REPLAY_INDEX_MARGIN_BYTES = 1024 * 1024 * 1024;
+function indexStreamReplay(file, cb = () => {}) {
+  let size = 0, free = 0;
+  try {
+    size = fs.statSync(file).size;
+    const st = fs.statfsSync(path.dirname(file));
+    free = st.bavail * st.bsize;
+  } catch { return cb(false); }
+  if (free < size + REPLAY_INDEX_MARGIN_BYTES) {
+    console.log(`[replay] Not enough disk to index ${path.basename(file)} (needs ${Math.ceil((size + REPLAY_INDEX_MARGIN_BYTES) / 1e9)} GB free)`);
+    return cb(false);
+  }
+  const tmp = path.join(path.dirname(file), `.indexing-${path.basename(file)}`);
+  const { execFile } = require('child_process');
+  execFile('nice', ['ffmpeg', '-loglevel', 'error', '-y', '-i', file, '-map', '0', '-c', 'copy', '-movflags', '+faststart', '-f', 'mp4', tmp], { timeout: 60 * 60 * 1000 }, (err) => {
+    if (err || !fs.existsSync(file)) {
+      if (err) console.error(`[replay] Indexing ${path.basename(file)} failed:`, err.message);
+      fs.unlink(tmp, () => {});
+      return cb(false);
+    }
+    fs.rename(tmp, file, (rerr) => {
+      if (rerr) { fs.unlink(tmp, () => {}); return cb(false); }
+      cb(true);
     });
   });
 }

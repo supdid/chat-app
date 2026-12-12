@@ -10892,3 +10892,37 @@ describe('hey valk assistant', () => {
     assert.equal(await web.fetchText('http://localhost/'), null);
   });
 });
+
+describe('Scorpture converts phone (HEVC) uploads so PC browsers show the picture', () => {
+  // iPhones film in HEVC/H.265 by default; Chrome on most PCs can't decode it, so a mobile upload
+  // played as sound only. The server now re-encodes non-web codecs to H.264 under the same URL.
+  test('an HEVC upload becomes H.264 at the same URL', async () => {
+    const { execFileSync } = require('node:child_process');
+    const os = require('node:os');
+    const src = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hevc-')), 'phone.mov');
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=15', '-f', 'lavfi', '-i', 'sine',
+      '-t', '2', '-c:v', 'libx265', '-x265-params', 'log-level=error', '-c:a', 'aac', '-tag:v', 'hvc1', src]);
+    const signupRes = await fetch(`${BASE_URL}/auth/signup`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'ScorpHevcPhone', password: 'password123', email: 'scorphevc@test.com' }),
+    });
+    const { token } = await signupRes.json();
+    await sleep(6500); // clear the shared isPostMediaRateLimited budget
+    const form = new FormData();
+    form.append('file', new Blob([fs.readFileSync(src)], { type: 'video/quicktime' }), 'phone.mov');
+    const { url } = await (await fetch(`${BASE_URL}/upload`, { method: 'POST', body: form })).json();
+    const created = await fetch(`${BASE_URL}/api/scorpture/videos`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ title: 'Phone clip', videoUrl: url }),
+    });
+    assert.equal(created.status, 200);
+    const file = path.join(__dirname, '..', 'public', url);
+    const codec = () => execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', file]).toString().trim();
+    let got = '';
+    for (let i = 0; i < 60 && got !== 'h264'; i++) { await sleep(500); try { got = codec(); } catch { /* mid-swap */ } }
+    assert.equal(got, 'h264', 'HEVC upload should have been converted to H.264 in place');
+    const audio = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', file]).toString().trim();
+    assert.equal(audio, 'aac', 'the sound must survive the conversion');
+    fs.unlinkSync(file);
+  });
+});
